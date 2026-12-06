@@ -65,10 +65,14 @@ jobs:
           done
           python3 tests/media/make_samples.py samples
           export HOME="$PWD/home" SDL_AUDIODRIVER=dummy QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
+          # CuteLogger is installed next to the program, not in a system folder.
+          export LD_LIBRARY_PATH="$PWD/install/lib:$PWD/install/lib/x86_64-linux-gnu"
           mkdir -p "$HOME"
           xvfb-run -a -s "-screen 0 1440x900x24" install/bin/shotcut --noupgrade > shotcut.log 2>&1 &
+          app=$!
           for i in $(seq 1 90); do
             if python3 tests/live_mcp_smoke.py --read-only > /dev/null 2>&1; then break; fi
+            kill -0 "$app" 2>/dev/null || { echo "Shotcut AI exited during startup"; exit 1; }
             sleep 2
           done
           python3 tests/live_mcp_smoke.py --media "$PWD/samples/scenes.mp4" \
