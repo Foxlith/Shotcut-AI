@@ -44,3 +44,36 @@ jobs:
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+
+      - name: Install for the live check
+        run: cmake --install build --prefix "$PWD/install"
+
+      - name: Live check of the running app (MCP)
+        run: |
+          # The source tests read the code; this one runs Shotcut AI under Xvfb and edits a
+          # project through MCP (add, split, filter, undo) and through the stdio bridge.
+          apt-get install -y --no-install-recommends xvfb xauth python3 ffmpeg libmlt-data
+          # QML modules and MLT plugins one by one: a name that a Debian release lacks
+          # must not stop the others.
+          for package in libmlt7 frei0r-plugins \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts qml6-module-qtquick-window \
+            qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
+            qml6-module-qtquick-shapes qml6-module-qtqml-models qml6-module-qt-labs-platform \
+            qml6-module-qtquick-effects qml6-module-qt5compat-graphicaleffects; do
+            apt-get install -y --no-install-recommends "$package" || echo "Not available: $package"
+          done
+          python3 tests/media/make_samples.py samples
+          export HOME="$PWD/home" SDL_AUDIODRIVER=dummy QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -p "$HOME"
+          xvfb-run -a -s "-screen 0 1440x900x24" install/bin/shotcut --noupgrade > shotcut.log 2>&1 &
+          for i in $(seq 1 90); do
+            if python3 tests/live_mcp_smoke.py --read-only > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          python3 tests/live_mcp_smoke.py --media "$PWD/samples/scenes.mp4" \
+            --bridge install/share/shotcut/mcp/shotcut_mcp_bridge.py
+
+      - name: Log of the live check
+        if: failure()
+        run: tail -n 80 shotcut.log || true

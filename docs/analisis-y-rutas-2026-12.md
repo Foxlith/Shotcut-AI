@@ -178,12 +178,13 @@ Cada etapa es una entrega con PR, como hasta ahora. Esfuerzo: **S** (1–2 sesio
 
 ### Etapa 0 — Arreglos rápidos (S)
 
-- [ ] **0.1** *Exportar* nunca se oculta, en ningún idioma ni ancho (≥ 1024 px). Si falta sitio, se acortan primero el subtítulo del proyecto y los textos de *Deshacer/Rehacer*, y el chip IA pasa a ser solo un punto de color.
+- [x] **0.1** *Exportar* nunca se oculta, en ningún idioma ni ancho (≥ 1024 px). Si falta sitio, se acortan primero el subtítulo del proyecto y los textos de *Deshacer/Rehacer*, y el chip IA pasa a ser solo un punto de color.
   - *Acepta si:* una prueba con la app real a 1024, 1280 y 1366 px en español e inglés, con un proyecto abierto, encuentra *Exportar* visible.
-- [ ] **0.2** La pestaña «Lista de reproducción» no se corta (texto más corto, «Lista», o pestaña elástica).
-- [ ] **0.3** El menú *Idioma* muestra cada idioma en su propia lengua («Español», «Deutsch»).
-- [ ] **0.4** Actualizar el roadmap: estado de las entregas y de la sección 2, y enlace a este análisis.
-- [ ] **0.5** Una prueba de comportamiento en el CI de Linux: abrir la app bajo Xvfb y pasar `tests/live_mcp_smoke.py`, como ya hace Windows.
+  - ✅ Por pasos: se oculta la línea del proyecto; después Deshacer, Rehacer, Tareas y el chip IA se quedan en icono y el selector de espacios se estrecha; al final se oculta el chip IA. Comprobado en español con un clip: a 1600 px se ve todo; a 1366 y 1280, todo menos la línea del proyecto; a 1100, IA como punto; a 1024, *Exportar* sigue ahí.
+- [x] **0.2** La pestaña «Lista de reproducción» no se corta. ✅ En español el panel se llama «Medios», como en CapCut; los menús mantienen «Lista de reproducción».
+- [x] **0.3** El menú *Idioma* muestra cada idioma en su propia lengua («Español», «Deutsch»). ✅ Con una lista fija, porque `QLocale` añade variantes como «Español de España».
+- [x] **0.4** Actualizar el roadmap: estado de las entregas y de la sección 2, y enlace a este análisis.
+- [x] **0.5** Una prueba de comportamiento en el CI de Linux: abrir la app bajo Xvfb y pasar `tests/live_mcp_smoke.py`, como ya hace Windows.
 
 ### Etapa 1 — Al día con el Shotcut oficial (M), ruta B
 

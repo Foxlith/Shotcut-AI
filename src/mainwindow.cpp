@@ -1915,6 +1915,61 @@ void MainWindow::setupSettingsMenu()
     a = new QAction(QLocale::languageToString(QLocale::Ukrainian), m_languagesGroup);
     a->setCheckable(true);
     a->setData("uk");
+    // Each language in its own language ("Español", "Deutsch"), so that people find theirs
+    // whatever the current one; the English name stays in the tooltip. QLocale adds
+    // regional variants ("Español de España"), hence a fixed list.
+    static const QHash<QString, QString> nativeNames{
+        {"ar", QString::fromUtf8("العربية")},
+        {"eu", "Euskara"},
+        {"ca", QString::fromUtf8("Català")},
+        {"zh_CN", QString::fromUtf8("中文（中国）")},
+        {"zh-Hans", QString::fromUtf8("简体中文")},
+        {"zh_TW", QString::fromUtf8("中文（台灣）")},
+        {"cs", QString::fromUtf8("Čeština")},
+        {"da", "Dansk"},
+        {"nl", "Nederlands"},
+        {"en_GB", "English (United Kingdom)"},
+        {"en_US", "English (United States)"},
+        {"et", "Eesti"},
+        {"fi", "Suomi"},
+        {"fr", QString::fromUtf8("Français")},
+        {"fr_CA", QString::fromUtf8("Français (Canada)")},
+        {"gd", QString::fromUtf8("Gàidhlig")},
+        {"gl", "Galego"},
+        {"de", "Deutsch"},
+        {"el", QString::fromUtf8("Ελληνικά")},
+        {"he_IL", QString::fromUtf8("עברית")},
+        {"hu", "Magyar"},
+        {"ga", "Gaeilge"},
+        {"it", "Italiano"},
+        {"ja", QString::fromUtf8("日本語")},
+        {"ko", QString::fromUtf8("한국어")},
+        {"lt", QString::fromUtf8("Lietuvių")},
+        {"ne", QString::fromUtf8("नेपाली")},
+        {"nb", QString::fromUtf8("Norsk bokmål")},
+        {"nn", "Norsk nynorsk"},
+        {"oc", "Occitan"},
+        {"pl", "Polski"},
+        {"pt_BR", QString::fromUtf8("Português (Brasil)")},
+        {"pt_PT", QString::fromUtf8("Português (Portugal)")},
+        {"ro", QString::fromUtf8("Română")},
+        {"ru", QString::fromUtf8("Русский")},
+        {"sk", QString::fromUtf8("Slovenčina")},
+        {"sl", QString::fromUtf8("Slovenščina")},
+        {"es", QString::fromUtf8("Español")},
+        {"sv", "Svenska"},
+        {"th", QString::fromUtf8("ไทย")},
+        {"tr", QString::fromUtf8("Türkçe")},
+        {"uk", QString::fromUtf8("Українська")},
+    };
+    for (auto action : m_languagesGroup->actions()) {
+        const auto name = nativeNames.value(action->data().toString());
+        if (name.isEmpty())
+            continue;
+        action->setToolTip(action->text());
+        action->setText(name);
+    }
+    ui->menuLanguage->setToolTipsVisible(true);
     ui->menuLanguage->addActions(m_languagesGroup->actions());
     const QString locale = Settings.language();
     foreach (QAction *action, m_languagesGroup->actions()) {
@@ -4935,6 +4990,7 @@ static QString grafitoStyleSheet()
             "QWidget#workspaceSwitcher QToolButton:checked { background-color: #262A33; color: #E8EAEE; border-color: #262A33; font-weight: 600; }"
             "QWidget#workspaceSwitcher QToolButton:focus { border: 1px solid #FF7A45; }"
             "QWidget#workspaceSwitcher QToolButton:disabled { color: #5F6672; }"
+            "QWidget#workspaceSwitcher[compact=\"true\"] QToolButton { padding: 5px 7px; }"
             "QToolButton#undoButton, QToolButton#redoButton { padding: 2px 8px; margin: 0px; font-size: 11px; }"
             "QToolButton#jobsButton { background-color: transparent; color: #E8EAEE; border: 1px solid #2A2E37; border-radius: 8px; padding: 5px 12px; }"
             "QToolButton#jobsButton:hover { background-color: #262A33; border-color: #343944; }"
@@ -5686,8 +5742,13 @@ bool MainWindow::restoreAfterLanguageRestart()
     QTimer::singleShot(0, this, [this, position]() {
         if (position > 0 && MLT.producer() && MLT.producer()->is_valid())
             m_player->seek(position);
-        const auto language = QLocale(Settings.language()).nativeLanguageName();
-        showStatusMessage(tr("Language: %1").arg(language.left(1).toUpper() + language.mid(1)));
+        // The name of the language as the Language menu shows it ("Español").
+        QString language = Settings.language();
+        for (auto action : m_languagesGroup->actions()) {
+            if (action->data().toString() == Settings.language())
+                language = action->text();
+        }
+        showStatusMessage(tr("Language: %1").arg(language));
     });
     return true;
 }
@@ -7385,25 +7446,68 @@ void MainWindow::onSceneGraphInitialized()
 
 void MainWindow::adjustMainToolbar()
 {
-    // The dock panels have moved to the sidebar; on narrow windows the top bar
-    // drops the project metadata line to keep the workspace switcher centered.
-    if (m_projectMetaLabel)
-        m_projectMetaLabel->setVisible(this->width() >= 1200);
-    // The AI chip never pushes Export out of the top bar: it steps aside when the bar is
-    // full (the AI Assistant panel shows the same status).
-    if (m_aiStatusAction) {
-        auto bar = ui->mainToolBar;
-        const int spacing = bar->layout() ? qMax(0, bar->layout()->spacing()) : 0;
-        int needed = bar->contentsMargins().left() + bar->contentsMargins().right() + 16;
+    // Export never leaves the top bar, in any language or width. When the bar is full the
+    // other items give way, one step at a time: the project metadata line, then the text
+    // of the AI chip, Undo, Redo and Jobs (their icons stay), then the AI chip itself
+    // (the AI Assistant panel shows the same status).
+    auto bar = ui->mainToolBar;
+    const int spacing = bar->layout() ? qMax(0, bar->layout()->spacing()) : 0;
+    auto needed = [&]() {
+        int total = bar->contentsMargins().left() + bar->contentsMargins().right() + 16;
         for (auto action : bar->actions()) {
-            if (action == m_aiStatusAction || !action->isVisible())
+            if (!action->isVisible())
                 continue;
             if (auto widget = bar->widgetForAction(action))
-                needed += qMax(0, widget->sizeHint().width()) + spacing;
+                total += qMax(0, widget->sizeHint().width()) + spacing;
         }
-        needed += m_aiStatusButton->sizeHint().width() + spacing;
-        m_aiStatusAction->setVisible(this->width() >= needed);
+        return total;
+    };
+    QList<QToolButton *> compactButtons;
+    for (auto name : {"undoButton", "redoButton", "jobsButton"}) {
+        if (auto button = bar->findChild<QToolButton *>(QLatin1String(name)))
+            compactButtons << button;
     }
+    const auto textStyle = bar->toolButtonStyle();
+    auto setMetaVisible = [&](bool visible) {
+        if (!m_projectMetaLabel)
+            return;
+        m_projectMetaLabel->setVisible(visible);
+        if (auto info = m_projectMetaLabel->parentWidget(); info && info->layout())
+            info->layout()->invalidate();
+    };
+    auto setCompact = [&](bool compact) {
+        for (auto button : compactButtons) {
+            if (button->objectName() == QLatin1String("jobsButton"))
+                button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly
+                                                   : Qt::ToolButtonTextBesideIcon);
+            else
+                button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : textStyle);
+        }
+        if (m_aiStatusButton)
+            m_aiStatusButton->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly
+                                                         : Qt::ToolButtonTextBesideIcon);
+        if (auto switcher = bar->findChild<QWidget *>(kLayoutSwitcherName);
+            switcher && switcher->property("compact").toBool() != compact) {
+            switcher->setProperty("compact", compact);
+            for (auto button : switcher->findChildren<QToolButton *>())
+                Util::repolish(button);
+            if (switcher->layout())
+                switcher->layout()->invalidate();
+        }
+    };
+
+    // Start from the full bar, then take steps until it fits.
+    setMetaVisible(true);
+    setCompact(false);
+    if (m_aiStatusAction)
+        m_aiStatusAction->setVisible(true);
+    const int available = this->width();
+    if (needed() > available)
+        setMetaVisible(false);
+    if (needed() > available)
+        setCompact(true);
+    if (needed() > available && m_aiStatusAction)
+        m_aiStatusAction->setVisible(false);
 }
 
 void MainWindow::on_actionShowTextUnderIcons_toggled(bool b)

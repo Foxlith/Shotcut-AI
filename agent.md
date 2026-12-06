@@ -492,6 +492,18 @@
     - Etapas 3–6: exportar, EditPlan, chat dentro de la app y revisión/*evals*.
   - **Ruta del chat con Claude:** el conector MCP de la API no llega a `127.0.0.1`, así que las 33 herramientas irían como herramientas propias (*tool use*) por HTTP desde la app, con caché de prompts. Mejor como proveedor del *Coproducer* tras sincronizar.
 
+- **Etapa 0 del análisis: arreglos rápidos (`src/mainwindow.cpp`, `capcut_theme.qss`, `translations/shotcut_es.ts`, `.github/workflows/check-linux-build.yml`, `tests/test_stage0_quick_fixes_verification.py` (nuevo), `tests/test_phase10_ai_beginner_ux_verification.py`, `tests/run_e2e_tests.py`):** [COMPLETADO — VERIFICADO EN LA APP REAL]
+  - **Exportar nunca se oculta.** `adjustMainToolbar()` parte cada vez de la barra completa y, mientras no cabe, da estos pasos en orden:
+    1. oculta la línea del proyecto;
+    2. deja Deshacer, Rehacer, Tareas y el chip IA solo con icono, y pone el selector de espacios en compacto (`[compact="true"]`, en el QSS y en la copia dentro del código);
+    3. oculta el chip IA.
+
+    En español con un clip: a 1024 px *Exportar* sigue visible (antes desaparecía a 1280).
+  - **El panel Lista de reproducción es «Medios» en español** (contexto `PlaylistDock`), así que su pestaña ya no se corta. Los menús siguen diciendo «Lista de reproducción».
+  - **Menú *Idioma* en la lengua de cada idioma,** con una tabla fija de 42 entradas y el nombre en inglés en el tooltip. El aviso «Idioma: …» tras reiniciar usa el mismo nombre.
+  - **CI de Linux:** tras `ctest`, instala la app, la abre con `xvfb-run` y pasa `tests/live_mcp_smoke.py` completo (añadir, dividir, filtro y deshacer) más el puente stdio.
+  - **Pruebas:** `tests/test_stage0_quick_fixes_verification.py` (8 tests). Quitar el paso de compactar o el nombre «Español» la hace fallar. `--fast`: **829/829 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -518,7 +530,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 821 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 829 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

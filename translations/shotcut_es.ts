@@ -8720,7 +8720,7 @@ Inténtelo de nuevo con una carpeta distinta.</translation>
         <location filename="../src/docks/playlistdock.ui" line="17"/>
         <location filename="../src/docks/playlistdock.cpp" line="384"/>
         <source>Playlist</source>
-        <translation>Lista de reproducción</translation>
+        <translation>Medios</translation>
     </message>
     <message>
         <location filename="../src/docks/playlistdock.ui" line="58"/>
