@@ -83,6 +83,7 @@ jobs:
             mingw-w64-ucrt-x86_64-sox
             mingw-w64-ucrt-x86_64-vid.stab
             mingw-w64-ucrt-x86_64-whisper.cpp
+            mingw-w64-ucrt-x86_64-llama.cpp
             mingw-w64-ucrt-x86_64-autotools
             perl-xml-parser
             perl-list-moreutils
@@ -99,6 +100,7 @@ jobs:
           CXXFLAGS="-DSHOTCUT_NOUPGRADE" cmake -G Ninja -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DWINDOWS_DEPLOY=OFF \
+            -DSHOTCUT_ENABLE_LLAMA_SERVER=ON \
             -DSHOTCUT_VERSION="$VERSION" \
             -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$PWD/dist/Shotcut-AI")"
 
@@ -131,6 +133,8 @@ jobs:
           dir=dist/Shotcut-AI/share/shotcut/translations
           test -f "$dir/shotcut_es.qm" || { echo "Missing $dir/shotcut_es.qm"; exit 1; }
           echo "$(ls "$dir"/shotcut_*.qm | wc -l) Shotcut translations in $dir"
+          # The local model of the AI chat (Coproducer, from upstream) needs llama-server.
+          test -f dist/Shotcut-AI/bin/llama-server.exe || { echo "Missing llama-server.exe"; exit 1; }
 
       - name: Add Python for the MCP servers
         shell: pwsh

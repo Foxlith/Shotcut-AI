@@ -27,3 +27,59 @@ add_executable(test_mcp_protocol
 target_include_directories(test_mcp_protocol PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mcp_protocol PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME mcp_protocol COMMAND test_mcp_protocol)
+
+add_executable(test_dataqueue
+  test_dataqueue.cpp
+)
+target_include_directories(test_dataqueue PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dataqueue PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME dataqueue COMMAND test_dataqueue)
+
+add_executable(test_proxyencode
+  test_proxyencode.cpp
+  ${CMAKE_SOURCE_DIR}/src/proxyencode.cpp
+)
+target_include_directories(test_proxyencode PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_proxyencode PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME proxyencode COMMAND test_proxyencode)
+
+add_executable(test_exportpresetdialog
+  test_exportpresetdialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/dialogs/addencodepresetdialog.cpp
+)
+target_include_directories(test_exportpresetdialog PRIVATE ${CMAKE_SOURCE_DIR}/src/dialogs)
+target_link_libraries(test_exportpresetdialog PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME exportpresetdialog COMMAND test_exportpresetdialog -platform offscreen)
+
+add_executable(test_addonqmlgenerator
+  test_addonqmlgenerator.cpp
+  ${CMAKE_SOURCE_DIR}/src/controllers/addonqmlgenerator.cpp
+)
+target_include_directories(test_addonqmlgenerator PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_addonqmlgenerator PRIVATE Qt6::Core Qt6::Test PkgConfig::mlt++)
+add_test(NAME addonqmlgenerator COMMAND test_addonqmlgenerator)
+
+add_executable(test_subtitles
+  test_subtitles.cpp
+  ${CMAKE_SOURCE_DIR}/src/models/subtitles.cpp
+)
+target_include_directories(test_subtitles PRIVATE ${CMAKE_SOURCE_DIR}/src/models)
+target_link_libraries(test_subtitles PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME subtitles COMMAND test_subtitles)
+
+add_executable(test_mcpserver
+  test_mcpserver.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/forumsearch.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/httpserver.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/mcpclient.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/mcpserver.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/shotcuttools.cpp
+  ${CMAKE_SOURCE_DIR}/src/mcp/toolregistry.cpp
+)
+target_include_directories(test_mcpserver PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/CuteLogger/include
+)
+target_compile_definitions(test_mcpserver PRIVATE SHOTCUT_MCP_NO_DEFAULT_TOOLS=1)
+target_link_libraries(test_mcpserver PRIVATE Qt6::Core Qt6::Network Qt6::Test CuteLogger)
+add_test(NAME mcpserver COMMAND test_mcpserver)

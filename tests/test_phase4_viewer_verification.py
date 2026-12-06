@@ -438,7 +438,9 @@ class TestPhase4StaticContracts(unittest.TestCase):
         for grid in (2, 3, 4, 16, 10020, 10010, 8090, 95, 20001, 20169, 20043, 20916):
             self.assertIn(f"action->setData({grid});", self.ctor)
         self.assertIn('gridMenu->addAction(tr("Snapping"));', self.ctor)
-        self.assertIn("m_volumeSlider->setRange(0, 99);", self.ctor)
+        # Upstream 7162e33 made the dB labels clickable and the slider ten times finer.
+        self.assertIn("m_volumeSlider->setRange(0, 990);", self.ctor)
+        self.assertIn("connect(dbScale, &AudioScale::volumeSelected, this, setVolumeFromScale);", self.ctor)
         self.assertIn('m_muteButton->setObjectName(QString::fromUtf8("muteButton"));', self.ctor)
         self.assertIn("connect(m_muteButton, SIGNAL(clicked(bool)), this, SLOT(onMuteButtonToggled(bool)));",
                       self.ctor)

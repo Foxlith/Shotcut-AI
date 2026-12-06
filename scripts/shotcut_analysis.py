@@ -192,11 +192,16 @@ def known_models():
             break
     try:
         text = extension.read_text(encoding="utf-8")
-        for file_name, url, size in re.findall(
-                r'file:\s*"([^"]+)"\s*url:\s*"([^"]+)"\s*size:\s*"(\d+)"', text):
+        # Since upstream 773013d each entry also has the SHA-256 that Shotcut checks.
+        for file_name, url, sha256, size in re.findall(
+                r'file:\s*"([^"]+)"\s*url:\s*"([^"]+)"\s*(?:sha256:\s*"([0-9a-fA-F]{64})"\s*)?'
+                r'size:\s*"(\d+)"', text):
             name = re.sub(r"^ggml-|\.bin$", "", url.rsplit("/", 1)[-1])
-            models.append({"name": name, "file": file_name, "url": url,
-                           "size_mb": round(int(size) / 1048576, 1)})
+            model = {"name": name, "file": file_name, "url": url,
+                     "size_mb": round(int(size) / 1048576, 1)}
+            if sha256:
+                model["sha256"] = sha256.lower()
+            models.append(model)
     except OSError:
         pass
     if not models:
@@ -1311,6 +1316,7 @@ def download_model(job, name):
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     request = urllib.request.Request(model["url"], headers={"User-Agent": "Shotcut-AI"})
+    digest = hashlib.sha256()
     with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as handle:
         total = int(response.headers.get("Content-Length") or 0)
         received = 0
@@ -1319,12 +1325,17 @@ def download_model(job, name):
             if not chunk:
                 break
             handle.write(chunk)
+            digest.update(chunk)
             received += len(chunk)
             job.update(received / total if total else None,
                        "%.0f of %.0f MB" % (received / 1048576, total / 1048576))
     if total and received != total:
         partial.unlink(missing_ok=True)
         raise ToolError("The download of %s stopped at %d of %d bytes." % (name, received, total))
+    # Like Shotcut's Speech to Text: keep a model only when it is the file Shotcut lists.
+    if model.get("sha256") and digest.hexdigest() != model["sha256"]:
+        partial.unlink(missing_ok=True)
+        raise ToolError("The download of %s does not match its SHA-256; it was not kept." % name)
     os.replace(partial, target)
     return {"model": name, "path": str(target), "size_mb": round(received / 1048576, 1)}
 

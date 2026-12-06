@@ -37,6 +37,7 @@
 #include "dialogs/textviewerdialog.h"
 #include "dialogs/unlinkedfilesdialog.h"
 #include "docks/aiassistantdock.h"
+#include "docks/coproducerdock.h"
 #include "docks/elementsdock.h"
 #include "docks/encodedock.h"
 #include "docks/filesdock.h"
@@ -55,6 +56,7 @@
 #include "hdrpreviewwindow.h"
 #include "jobqueue.h"
 #include "jobs/screencapturejob.h"
+#include "mcp/mcpserver.h"
 #include "models/audiolevelstask.h"
 #include "models/keyframesmodel.h"
 #include "models/motiontrackermodel.h"
@@ -188,6 +190,14 @@ static QRegularExpression kBackupFileRegex("^(.+) "
     "QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #20e6c5; }"
 );
 // clang-format on
+static QNetworkRequest versionCheckRequest()
+{
+    QNetworkRequest request{QUrl(QStringLiteral("https://check.shotcut.org/version.json"))};
+    // Keep an HTTPS response from being followed onto cleartext HTTP.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    return request;
+}
 
 MainWindow::MainWindow()
     : QMainWindow(0)
@@ -235,6 +245,13 @@ MainWindow::MainWindow()
 
     // Create the UI.
     ui->setupUi(this);
+    m_mcpServer = new Shotcut::Mcp::McpServer(this);
+    if (m_mcpServer->listen()) {
+        LOG_INFO() << "MCP endpoint listening at http://127.0.0.1:" << m_mcpServer->boundPort()
+                   << "/mcp";
+    } else {
+        LOG_WARNING() << "MCP server failed to start; Coproducer MCP tools will be unavailable.";
+    }
     setDockNestingEnabled(true);
     // Tabs on top of the panels, e.g. [ Properties | Filters | Jobs | History ] in the Inspector.
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
@@ -852,6 +869,8 @@ void MainWindow::setupAndConnectDocks()
     ui->menuTimeline->addAction(Actions["timelineRectangleSelectAction"]);
     ui->menuTimeline->addAction(Actions["timelineShowWaveformsAction"]);
     ui->menuTimeline->addAction(Actions["timelineShowThumbnailsAction"]);
+    ui->menuTimeline->addAction(Actions["timelineRoundedCornersAction"]);
+    ui->menuTimeline->addAction(Actions["timelineSyncZoomKeyframesAction"]);
     auto submenu = ui->menuTimeline->addMenu(tr("Scrolling"));
     auto *group = new QActionGroup(this);
     submenu->addAction(Actions["timelineScrollingCenterPlayhead"]);
@@ -1023,6 +1042,22 @@ void MainWindow::setupAndConnectDocks()
             &FilterController::undoOrRedo,
             m_keyframesDock,
             &KeyframesDock::reload);
+    connect(m_timelineDock->model(), &MultitrackModel::scaleFactorChanged, this, [this]() {
+        syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
+    });
+    connect(m_keyframesDock, &KeyframesDock::timeScaleChanged, this, [this]() {
+        syncTimelineKeyframesZoom(m_keyframesDock->timeScale());
+    });
+    connect(&Settings, &ShotcutSettings::timelineSyncZoomKeyframesChanged, this, [this]() {
+        if (!Settings.timelineSyncZoomKeyframes())
+            return;
+        if (m_keyframesDock->isVisible() && !m_timelineDock->isVisible())
+            syncTimelineKeyframesZoom(m_keyframesDock->timeScale());
+        else
+            syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
+    });
+    if (Settings.timelineSyncZoomKeyframes())
+        syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
 
     m_historyDock = new QDockWidget(tr("History"), this);
     m_historyDock->hide();
@@ -1171,6 +1206,42 @@ void MainWindow::setupAndConnectDocks()
             &MainWindow::onCreateOrEditFilterOnOutput);
     connect(m_timelineDock->subtitlesModel(), SIGNAL(modified()), this, SLOT(onSubtitleModified()));
 
+    m_coproducerDock = new CoproducerDock(m_mcpServer->boundPort(), this);
+    m_coproducerDock->hide();
+    m_coproducerDock->toggleViewAction()->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_7));
+    ui->menuView->addAction(m_coproducerDock->toggleViewAction());
+    connect(m_coproducerDock->toggleViewAction(),
+            SIGNAL(triggered(bool)),
+            this,
+            SLOT(onCoproducerDockTriggered(bool)));
+
+    auto *coproducerSearchAction = new QAction(tr("Search User Guide"), this);
+    connect(coproducerSearchAction, &QAction::triggered, this, [this]() {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
+        m_coproducerDock->setMode(1);
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, coproducerSearchAction);
+
+    auto *coproducerChatAction = new QAction(tr("AI Chat"), this);
+    connect(coproducerChatAction, &QAction::triggered, this, [this]() {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
+        m_coproducerDock->setMode(0);
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, coproducerChatAction);
+
+    auto *copyMcpEndpointAction = new QAction(tr("Copy MCP Endpoint"), this);
+    copyMcpEndpointAction->setEnabled(m_mcpServer->boundPort() != 0);
+    connect(copyMcpEndpointAction, &QAction::triggered, this, [this]() {
+        const QString endpoint
+            = QStringLiteral("http://127.0.0.1:%1/mcp").arg(m_mcpServer->boundPort());
+        QApplication::clipboard()->setText(endpoint);
+        showStatusMessage(tr("MCP endpoint copied to clipboard."));
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, copyMcpEndpointAction);
+
     setupSideBar();
 
     // Grafito layout: four columns on top and the timeline across the bottom.
@@ -1204,11 +1275,14 @@ void MainWindow::setupAndConnectDocks()
     addDockWidget(Qt::RightDockWidgetArea, m_filtersDock);
     addDockWidget(Qt::RightDockWidgetArea, m_encodeDock);
     addDockWidget(Qt::RightDockWidgetArea, m_aiAssistantDock);
+    // Upstream's AI chat (Coproducer) next to the AI Assistant.
+    addDockWidget(Qt::RightDockWidgetArea, m_coproducerDock);
     tabifyDockWidget(m_propertiesDock, m_jobsDock);
     tabifyDockWidget(m_jobsDock, m_historyDock);
     tabifyDockWidget(m_historyDock, m_filtersDock);
     tabifyDockWidget(m_filtersDock, m_encodeDock);
     tabifyDockWidget(m_encodeDock, m_aiAssistantDock);
+    tabifyDockWidget(m_aiAssistantDock, m_coproducerDock);
     // Scopes (created by ScopeController in the right area) stack below the Inspector.
     if (audioMeterDock)
         splitDockWidget(m_propertiesDock, audioMeterDock, Qt::Vertical);
@@ -1546,7 +1620,6 @@ void MainWindow::setupSettingsMenu()
 #if defined(Q_OS_WIN)
     group->addAction(submenu->addAction("DirectSound"))->setData("directsound");
     group->addAction(submenu->addAction("WASAPI"))->setData("wasapi");
-    group->addAction(submenu->addAction("Waveform Audio"))->setData("winmm");
 #else
     group->addAction(submenu->addAction("ALSA"))->setData("alsa");
     group->addAction(submenu->addAction("ESound"))->setData("esd");
@@ -1560,7 +1633,7 @@ void MainWindow::setupSettingsMenu()
         if (data == Settings.playerAudioDriver())
             a->setChecked(true);
         if ((data == "directsound" && Settings.playerAudioChannels() > 2)
-            || (data == "winmm" && Settings.playerAudioChannels() <= 2) || (data == "pulseaudio")) {
+            || (data == "wasapi" && Settings.playerAudioChannels() <= 2) || data == "pulseaudio") {
             a->setText(a->text() + QString::fromLatin1(" (%1)").arg(tr("default")));
         }
     }
@@ -2171,6 +2244,8 @@ void MainWindow::setupSettingsMenu()
     ui->actionUseProxy->setChecked(Settings.proxyEnabled());
     ui->actionProxyUseProjectFolder->setChecked(Settings.proxyUseProjectFolder());
     ui->actionProxyUseHardware->setChecked(Settings.proxyUseHardware());
+    // Hide this always, but temporarily in case we change our mind.
+    ui->actionProxyConfigureHardware->setVisible(false);
 
     // Initialize the preview scaling submenu
 #if LIBMLT_VERSION_INT > ((7 << 16) + (34 << 8))
@@ -3531,6 +3606,7 @@ void MainWindow::setupActions()
     addAction(Actions["timelineMergeWithNextAction"]);
     addAction(Actions["timelineDetachAudioAction"]);
     addAction(Actions["timelineAlignToReferenceAction"]);
+    addAction(Actions["timelineAudioMixingAssistantAction"]);
     addAction(Actions["timelineUpdateThumbnailsAction"]);
     addAction(Actions["timelineRebuildAudioWaveformAction"]);
     addAction(Actions["keyframesTypePrevHoldAction"]);
@@ -4158,6 +4234,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         QThreadPool::globalInstance()->clear();
         AudioLevelsTask::closeAll();
         event->accept();
+        // _Exit() skips destructors, so stop the local model server explicitly.
+        m_coproducerDock->shutdown();
         emit aboutToShutDown();
         if (m_exitCode == EXIT_SUCCESS) {
             QApplication::quit();
@@ -4608,6 +4686,25 @@ void MainWindow::onFiltersDockTriggered(bool checked)
     }
 }
 
+void MainWindow::syncTimelineKeyframesZoom(double scale)
+{
+    if (!Settings.timelineSyncZoomKeyframes() || m_syncingZoom || !m_timelineDock
+        || !m_keyframesDock)
+        return;
+    const double clamped = qBound(0.01, scale, 27.01);
+    const bool timelineDiffers = qAbs(m_timelineDock->model()->scaleFactor() - clamped) >= 1e-6;
+    const bool keyframesDiffer = qAbs(m_keyframesDock->timeScale() - clamped) >= 1e-6;
+    if (!timelineDiffers && !keyframesDiffer)
+        return;
+    // setZoomScale emits the other panel's zoom change before it returns.
+    m_syncingZoom = true;
+    if (timelineDiffers)
+        m_timelineDock->setZoomScale(clamped);
+    if (keyframesDiffer)
+        m_keyframesDock->setZoomScale(clamped);
+    m_syncingZoom = false;
+}
+
 void MainWindow::onKeyframesDockTriggered(bool checked)
 {
     if (checked) {
@@ -4637,6 +4734,14 @@ void MainWindow::onSubtitlesDockTriggered(bool checked)
     if (checked) {
         m_subtitlesDock->show();
         m_subtitlesDock->raise();
+    }
+}
+
+void MainWindow::onCoproducerDockTriggered(bool checked)
+{
+    if (checked) {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
     }
 }
 
@@ -5486,7 +5591,7 @@ void MainWindow::showUpgradePrompt()
 {
     if (Settings.checkUpgradeAutomatic()) {
         showStatusMessage("Checking for upgrade...");
-        m_network.get(QNetworkRequest(QUrl("https://check.shotcut.org/version.json")));
+        m_network.get(versionCheckRequest());
     } else {
         QAction *action = new QAction(tr("Click here to check for a new version of Shotcut."), 0);
         connect(action, SIGNAL(triggered(bool)), SLOT(on_actionUpgrade_triggered()));
@@ -6469,7 +6574,7 @@ void MainWindow::on_actionUpgrade_triggered()
             Settings.setAskUpgradeAutomatic(false);
     }
     showStatusMessage("Checking for upgrade...");
-    m_network.get(QNetworkRequest(QUrl("https://check.shotcut.org/version.json")));
+    m_network.get(versionCheckRequest());
 }
 
 void MainWindow::on_actionOpenXML_triggered()
@@ -6657,8 +6762,11 @@ void MainWindow::onUpgradeCheckFinished(QNetworkReply *reply)
                 QAction *action = new QAction(
                     tr("Shotcut version %1 is available! Click here to get it.").arg(latest), 0);
                 connect(action, SIGNAL(triggered(bool)), SLOT(onUpgradeTriggered()));
-                if (!json.object().value("url").isUndefined())
-                    m_upgradeUrl = json.object().value("url").toString();
+                if (!json.object().value("url").isUndefined()) {
+                    const QString candidate = json.object().value("url").toString();
+                    if (Util::isHttpsOnHost(candidate, QStringLiteral("shotcut.org")))
+                        m_upgradeUrl = candidate;
+                }
                 showStatusMessage(action, 15 /* seconds */);
             } else {
                 showStatusMessage(tr("You are running the latest version of Shotcut."));
@@ -6670,9 +6778,6 @@ void MainWindow::onUpgradeCheckFinished(QNetworkReply *reply)
         }
     } else {
         LOG_WARNING() << reply->errorString();
-        if (reply->error() == QNetworkReply::UnknownNetworkError) {
-            m_network.get(QNetworkRequest(QUrl("http://check.shotcut.org/version.json")));
-        }
     }
     QAction *action = new QAction(
         tr("Failed to read version.json when checking. Click here to go to the Web site."), 0);

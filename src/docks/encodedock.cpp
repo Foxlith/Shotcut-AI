@@ -39,6 +39,7 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QTimer>
+#include <QUrl>
 #include <QtMath>
 #include <QtWidgets>
 #include <QtXml>
@@ -193,7 +194,7 @@ EncodeDock::~EncodeDock()
     delete m_profiles;
 }
 
-void EncodeDock::loadPresetFromProperties(Mlt::Properties &preset)
+void EncodeDock::loadPresetFromProperties(Mlt::Properties &preset, bool isDefault)
 {
     double audioQuality = -1.0;
     int videoQuality = -1;
@@ -495,7 +496,7 @@ void EncodeDock::loadPresetFromProperties(Mlt::Properties &preset)
             ui->videoQualitySpinner->setValue(TO_RELATIVE(31, 1, videoQuality));
         }
     }
-    onVideoCodecComboChanged(ui->videoCodecCombo->currentIndex(), false);
+    onVideoCodecComboChanged(ui->videoCodecCombo->currentIndex(), true, isDefault);
     on_audioRateControlCombo_activated(ui->audioRateControlCombo->currentIndex());
     on_videoRateControlCombo_activated(ui->videoRateControlCombo->currentIndex());
     if (m_extension.isEmpty()) {
@@ -567,9 +568,12 @@ void EncodeDock::loadPresets()
     if (dir.cd("presets") && dir.cd("encode")) {
         QStringList entries = dir.entryList(QDir::Files | QDir::NoDotAndDotDot | QDir::Readable);
         foreach (QString name, entries) {
+            auto displayName = QUrl::fromPercentEncoding(name.toUtf8());
+            if (name != QUrl::toPercentEncoding(displayName))
+                displayName = name;
             // Create a category node if the name includes a ).
-            QStringList nameParts = name.split(')');
-            if (nameParts.count() > 1 && !nameParts[1].isEmpty() && !name.contains('(')) {
+            QStringList nameParts = displayName.split(')');
+            if (nameParts.count() > 1 && !nameParts[1].isEmpty() && !displayName.contains('(')) {
                 // See if there is already a category node with this name.
                 int row;
                 for (row = 0; row < grandParentItem->rowCount(); row++) {
@@ -1846,7 +1850,7 @@ void EncodeDock::resetOptions()
         preset.set("acodec", "aac");
     }
     preset.set("meta.preset.extension", "mp4");
-    loadPresetFromProperties(preset);
+    loadPresetFromProperties(preset, true);
 }
 
 Mlt::Producer *EncodeDock::fromProducer(bool usePlaylistBin) const
@@ -2347,7 +2351,8 @@ void EncodeDock::on_removePresetButton_clicked()
     QString preset = m_presetsModel.data(index, kCustomPresetFileNameRole).toString();
     QMessageBox dialog(QMessageBox::Question,
                        tr("Delete Preset"),
-                       tr("Are you sure you want to delete %1?").arg(preset),
+                       tr("Are you sure you want to delete %1?")
+                           .arg(m_presetsModel.data(index).toString()),
                        QMessageBox::No | QMessageBox::Yes,
                        this);
     dialog.setDefaultButton(QMessageBox::Yes);
@@ -2561,7 +2566,6 @@ void EncodeDock::on_videoCodecCombo_currentIndexChanged(int index)
     ui->gopSpinner->setEnabled(!intraOnly);
     ui->strictGopCheckBox->setEnabled(!intraOnly);
     ui->bFramesSpinner->setEnabled(!intraOnly);
-    onVideoCodecComboChanged(index);
 }
 
 void EncodeDock::on_audioCodecCombo_currentIndexChanged(int index)
@@ -2641,6 +2645,9 @@ static QStringList codecs()
     codecs << "h264_vaapi";
     codecs << "hevc_vaapi";
     codecs << "av1_vaapi";
+    codecs << "h264_vulkan";
+    codecs << "hevc_vulkan";
+    codecs << "av1_vulkan";
 #endif
     return codecs;
 }
@@ -2667,7 +2674,7 @@ void EncodeDock::on_hwencodeCheckBox_clicked(bool checked)
         value = QString::fromLatin1(properties->get("pix_fmt"));
         if (value.contains("p010le"))
             properties->set("pix_fmt", "yuv420p10le");
-        loadPresetFromProperties(*properties);
+        loadPresetFromProperties(*properties, true);
     }
 }
 
@@ -2805,6 +2812,13 @@ bool EncodeDock::detectHardwareEncoders()
                  << "vaapi=vaapi0:"
                  << "-filter_hw_device"
                  << "vaapi0"
+                 << "-vf"
+                 << "format=nv12,hwupload";
+        else if (codec.endsWith("_vulkan"))
+            args << "-init_hw_device"
+                 << "vulkan=vk:0"
+                 << "-filter_hw_device"
+                 << "vk"
                  << "-vf"
                  << "format=nv12,hwupload";
         else if (codec == "hevc_qsv")

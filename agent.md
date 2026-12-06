@@ -504,6 +504,34 @@
   - **CI de Linux:** tras `ctest`, instala la app, la abre con `xvfb-run` y pasa `tests/live_mcp_smoke.py` completo (añadir, dividir, filtro y deshacer) más el puente stdio.
   - **Pruebas:** `tests/test_stage0_quick_fixes_verification.py` (8 tests). Quitar el paso de compactar o el nombre «Español» la hace fallar. `--fast`: **829/829 (exit 0)**. clang-format-14 limpio.
 
+- **Etapa 1 del análisis: al día con el Shotcut oficial (fusión de `mltframework/shotcut` hasta `5364ad6`, 05/12/2026; `.github/workflows/sync-upstream.yml`, `tests/test_stage1_upstream_sync_verification.py` (nuevos), `src/mainwindow.cpp/.h`, `src/player.cpp`, `src/scrubbar.cpp`, `src/qml/views/timeline/{Clip,Track,TrackHead,timeline}.qml`, `src/qml/views/coproducer/coproducer.qml`, `src/qml/views/keyframes/ParameterHead.qml`, `src/docks/playlistdock.ui`, `scripts/shotcut_analysis.py`, `scripts/bundle-windows-msys2.sh`, `.github/workflows/build-windows-shotcut-ai.yml`, `translations/shotcut_es.ts`, `tests/live_mcp_smoke.py`, pruebas de las Fases 4, 5, 7, 9 y 10, `docs/ai-mcp.md`, `plan.md`):** [COMPLETADO — COMPILADO Y PROBADO EN LA APP REAL]
+  - **143 commits oficiales.** 13 archivos en conflicto, resueltos así:
+    - `mainwindow.cpp/.h`: los dos lados. El *Coproducer* se crea antes de la disposición Grafito y queda como pestaña junto al *Asistente IA* (`tabifyDockWidget(m_aiAssistantDock, m_coproducerDock)`);
+    - `player.cpp`: el código del volumen vivía en otro sitio desde la Fase 4, así que el cambio oficial (etiquetas dB pulsables, rango 0–990) se trasladó a mano;
+    - `scrubbar.cpp` y `TrackHead.qml`: los nuestros. El oficial solo cambió el triángulo del cabezal, que Grafito ya no usa, y aplicó `qmlformat`;
+    - `Track.qml`: el nuevo `scheduleClipLayout()`/`applyClipLayout()` oficial (rendimiento), que incrementa `layoutEpoch` para el aviso de pista vacía;
+    - `Clip.qml`: colores Grafito con el ajuste oficial *Esquinas redondeadas*;
+    - `timeline.qml`: cabezal de 2 px en acento;
+    - iconos: los nuestros;
+    - `.ts`: los dos lados.
+  - **Arreglos tras fusionar:**
+    - iconos Oxygen → Lucide en `coproducer.qml` y `ParameterHead.qml`;
+    - el analizador lee el `sha256` nuevo de los modelos de Whisper y comprueba sus descargas, como hace Shotcut desde `773013d`;
+    - `live_mcp_smoke.py` acepta el prefijo traducido «IA: …».
+  - **Español:**
+    - con `lupdate` sobre una copia salieron 132 textos sin traducir: los del chat oficial y textos Grafito de fases anteriores («Grafito Modern», «Show Menu Bar», «Drag video here»…). Se añadieron solo esos al `.ts`, sin reordenar el archivo;
+    - `playlistdock.ui` tenía otro texto escrito en español («Haga clic para importar archivos»).
+  - **Windows:** `llama-server.exe` (paquete `llama.cpp` de MSYS2, `-DSHOTCUT_ENABLE_LLAMA_SERVER=ON`) para el modelo local del chat. El CI comprueba que viene en el zip.
+  - **Dos servidores MCP:** el nuestro sigue en el 9999 con 33 herramientas de edición, y el oficial usa un puerto propio con 4 de solo lectura. Explicado en `docs/ai-mcp.md`.
+  - **Rutina:** `sync-upstream.yml`, el día 3 de cada mes, abre un PR (fusión limpia) o un issue con los archivos en conflicto.
+  - **Verificación:**
+    - compila con Qt 6.10 + MLT 7.36 y `ctest` da 9/9;
+    - en la app, `live_mcp_smoke.py` completo pasa (añadir, dividir, filtro, deshacer y puente stdio);
+    - el MCP oficial responde con sus 4 herramientas;
+    - el *Chat con IA* sale en español.
+
+    `--fast`: **848/848 (exit 0)**. clang-format-14 limpio en todo `src`.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -530,7 +558,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 829 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 848 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

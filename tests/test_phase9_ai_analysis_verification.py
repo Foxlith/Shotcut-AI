@@ -458,6 +458,10 @@ class TestPhase9AnalysisServer(unittest.TestCase):
         models = analysis.known_models()
         names = [model["name"] for model in models]
         self.assertGreaterEqual(len(models), 18)
+        # Upstream 773013d: Shotcut keeps a model only when its SHA-256 matches; so does the
+        # analysis server.
+        self.assertTrue(all(len(model.get("sha256", "")) == 64 for model in models))
+        self.assertIn("digest.hexdigest() != model[\"sha256\"]", read(ANALYSIS))
         for name in ("tiny-q5_1", "base", "small-q5_1", "large-v3"):
             self.assertIn(name, names)
         # The same files and URLs as Shotcut's Speech to Text.

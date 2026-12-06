@@ -205,7 +205,8 @@ def editing_checks(client, media):
     tool(client, "seek", {"position": middle, "target": "project"})
     tool(client, "get_frame", {"width": 320})
     state, _ = tool(client, "get_state")
-    check(state["undo"]["undo"].startswith("AI: "), "the last step is named %r"
+    # "AI: ..." in English; translated in other languages ("IA: ..." in Spanish).
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the last step is named %r"
           % state["undo"]["undo"])
     for _ in range(3):
         tool(client, "undo")

@@ -162,6 +162,18 @@ Exportar vídeo desde la IA llegará en una entrega posterior.
 - «Pon un fundido de entrada de 1 segundo al primer clip y enséñame cómo queda en el segundo 0.5.»
 - «Añade el filtro de brillo al clip de A1… perdón, al de V1, y súbelo a 1.3.»
 
+## Dos servidores MCP: el de Shotcut AI y el del Shotcut oficial
+
+Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene dos servidores MCP, y no se estorban:
+
+| | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
+|---|---|---|
+| Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
+| Herramientas | Las 33 de arriba, que **editan** el proyecto, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
+
+Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.
+
 ## Para agentes propios: el WebSocket
 
 En el mismo puerto (`ws://127.0.0.1:9999`) sigue el WebSocket de la primera versión, ahora con comandos que **sí se ejecutan**:

@@ -188,10 +188,10 @@ Cada etapa es una entrega con PR, como hasta ahora. Esfuerzo: **S** (1–2 sesio
 
 ### Etapa 1 — Al día con el Shotcut oficial (M), ruta B
 
-- [ ] **1.1** Fusionar `mltframework/shotcut` en una rama y resolver los ~24 bloques, conservando todo lo de Grafito (invarianza).
+- [x] **1.1** Fusionar `mltframework/shotcut` en una rama y resolver los ~24 bloques, conservando todo lo de Grafito (invarianza). ✅ Fusionado hasta `5364ad6` (05/12/2026). Detalle en `agent.md`.
   - *Acepta si:* las 821 pruebas y el CI siguen en verde y se ven en la app las funciones nuevas oficiales (*Coproducer*, MCP de solo lectura, arreglos).
-- [ ] **1.2** Decidir cómo conviven los dos servidores MCP. Propuesta: el nuestro sigue en el 9999 con las herramientas de edición, y el oficial queda para el *Coproducer*. Documentarlo en `docs/ai-mcp.md`.
-- [ ] **1.3** Rutina mensual: fusionar el oficial cada mes en una rama `sync/upstream-AAAA-MM`.
+- [x] **1.2** Decidir cómo conviven los dos servidores MCP. Propuesta: el nuestro sigue en el 9999 con las herramientas de edición, y el oficial queda para el *Coproducer*. Documentarlo en `docs/ai-mcp.md`.
+- [x] **1.3** Rutina mensual: fusionar el oficial cada mes en una rama `sync/upstream-AAAA-MM`. ✅ `.github/workflows/sync-upstream.yml`, el día 3 de cada mes: abre un PR si la fusión no tiene conflictos, o un issue con los archivos si los tiene.
 
 ### Etapa 2 — Releases y botón «Actualizar» (M), ruta D mínima
 

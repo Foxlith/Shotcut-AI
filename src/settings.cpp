@@ -71,6 +71,10 @@ ShotcutSettings &ShotcutSettings::singleton()
         } else {
             instance.reset(new ShotcutSettings(appDataForSession));
         }
+#if defined(Q_OS_WIN)
+        if (instance->settings.value("player/audioDriver").toString() == "winmm")
+            instance->setPlayerAudioDriver("wasapi");
+#endif
     }
     return *instance;
 }
@@ -970,14 +974,14 @@ void ShotcutSettings::setPlayerScrubAudio(bool b)
     settings.setValue("player/scrubAudio", b);
 }
 
-int ShotcutSettings::playerVolume() const
+double ShotcutSettings::playerVolume() const
 {
-    return settings.value("player/volume", 88).toInt();
+    return settings.value("player/volume", 88).toDouble();
 }
 
-void ShotcutSettings::setPlayerVolume(int i)
+void ShotcutSettings::setPlayerVolume(double volume)
 {
-    settings.setValue("player/volume", i);
+    settings.setValue("player/volume", volume);
 }
 
 float ShotcutSettings::playerZoom() const
@@ -1038,7 +1042,7 @@ void ShotcutSettings::setPlayerJumpSeconds(double i)
 QString ShotcutSettings::playerAudioDriver() const
 {
 #if defined(Q_OS_WIN)
-    auto s = playerAudioChannels() > 2 ? "directsound" : "winmm";
+    auto s = playerAudioChannels() > 2 ? "directsound" : "wasapi";
 #else
     auto s = "pulseaudio";
 #endif
@@ -1233,6 +1237,38 @@ void ShotcutSettings::setTimelineShowThumbnails(bool b)
 {
     settings.setValue("timeline/thumbnails", b);
     emit timelineShowThumbnailsChanged();
+}
+
+/*!
+    \qmlproperty bool Settings::timelineRoundedCorners
+    \brief Whether timeline clips are drawn with rounded corners.
+*/
+
+bool ShotcutSettings::timelineRoundedCorners() const
+{
+    return settings.value("timeline/roundedCorners", true).toBool();
+}
+
+void ShotcutSettings::setTimelineRoundedCorners(bool b)
+{
+    settings.setValue("timeline/roundedCorners", b);
+    emit timelineRoundedCornersChanged();
+}
+
+/*!
+    \qmlproperty bool Settings::timelineSyncZoomKeyframes
+    \brief Whether Timeline and Keyframes use the same horizontal zoom. Defaults to off.
+*/
+
+bool ShotcutSettings::timelineSyncZoomKeyframes() const
+{
+    return settings.value("timeline/syncZoomKeyframes", false).toBool();
+}
+
+void ShotcutSettings::setTimelineSyncZoomKeyframes(bool b)
+{
+    settings.setValue("timeline/syncZoomKeyframes", b);
+    emit timelineSyncZoomKeyframesChanged();
 }
 
 /*!
@@ -2198,6 +2234,66 @@ void ShotcutSettings::setNotesZoom(int zoom)
 int ShotcutSettings::notesZoom() const
 {
     return settings.value("notes/zoom", 0).toInt();
+}
+
+QString ShotcutSettings::coproducerProvider() const
+{
+    return settings.value("coproducer/provider", "openai").toString();
+}
+
+void ShotcutSettings::setCoproducerProvider(const QString &provider)
+{
+    settings.setValue("coproducer/provider", provider);
+}
+
+QString ShotcutSettings::coproducerBaseUrl() const
+{
+    return settings.value("coproducer/baseUrl", "https://api.openai.com/v1").toString();
+}
+
+void ShotcutSettings::setCoproducerBaseUrl(const QString &url)
+{
+    settings.setValue("coproducer/baseUrl", url);
+}
+
+QString ShotcutSettings::coproducerModel() const
+{
+    return settings.value("coproducer/model", "").toString();
+}
+
+void ShotcutSettings::setCoproducerModel(const QString &model)
+{
+    settings.setValue("coproducer/model", model);
+}
+
+QString ShotcutSettings::coproducerModelPath() const
+{
+    return settings.value("coproducer/modelPath").toString();
+}
+
+void ShotcutSettings::setCoproducerModelPath(const QString &path)
+{
+    settings.setValue("coproducer/modelPath", path);
+}
+
+QString ShotcutSettings::coproducerApiKey() const
+{
+    return settings.value("coproducer/apiKey").toString();
+}
+
+void ShotcutSettings::setCoproducerApiKey(const QString &key)
+{
+    settings.setValue("coproducer/apiKey", key);
+}
+
+QString ShotcutSettings::coproducerMode() const
+{
+    return settings.value("coproducer/mode", "chat").toString();
+}
+
+void ShotcutSettings::setCoproducerMode(const QString &mode)
+{
+    settings.setValue("coproducer/mode", mode);
 }
 
 void ShotcutSettings::reset()

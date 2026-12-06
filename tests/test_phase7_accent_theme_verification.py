@@ -472,7 +472,8 @@ class TestPhase7Accent(CodeTestCase):
         self.assertIn("track.clipsEpoch >= 0", timeline)
         track = read(TRACK_QML)
         self.assertIn("property int clipsEpoch: 0", track)
-        self.assertIn("onItemAdded: trackRoot.clipsEpoch++", track)
+        # Since the upstream merge the delegate also schedules upstream's clip layout.
+        self.assertIn("onItemAdded: { trackRoot.clipsEpoch++; trackRoot.scheduleClipLayout(); }", track)
         for path in (TIMELINE_QML, TRACK_QML):
             self.assertEqual(validate_qml_content(read(path)), [], path.name)
 

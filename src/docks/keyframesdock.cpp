@@ -193,6 +193,7 @@ KeyframesDock::KeyframesDock(QmlProducer *qmlProducer, QWidget *parent)
     keyEaseInOutMenu->addAction(Actions["keyframesTypeEaseInOutBounAction"]);
     m_keyTypeNextMenu->addMenu(keyEaseInOutMenu);
     m_keyMenu->addMenu(m_keyTypeNextMenu);
+    m_keyMenu->addAction(Actions["keyframesMatchFirstAction"]);
     m_keyMenu->addAction(Actions["keyframesRemoveAction"]);
     Actions.loadFromMenu(m_keyMenu);
 
@@ -237,7 +238,9 @@ KeyframesDock::KeyframesDock(QmlProducer *qmlProducer, QWidget *parent)
     });
     connect(this, &KeyframesDock::timeScaleChanged, zoomSlider, [=]() {
         double value = round(pow(m_timeScale - 0.01, 1.0 / 3.0) * 100.0);
+        zoomSlider->blockSignals(true);
         zoomSlider->setValue(value);
+        zoomSlider->blockSignals(false);
     });
     toolbar->addWidget(zoomSlider);
     toolbar->addAction(Actions["keyframesZoomInAction"]);
@@ -1074,6 +1077,12 @@ void KeyframesDock::setupActions()
     });
     Actions.add("keyframesRemoveAction", action);
 
+    action = new QAction(tr("Match First Keyframe Value"), this);
+    connect(action, &QAction::triggered, this, [this]() {
+        m_model.matchFirstValue(currentParameter());
+    });
+    Actions.add("keyframesMatchFirstAction", action);
+
     action = new QAction(tr("Rebuild Audio Waveform"), this);
     action->setEnabled(Settings.timelineShowWaveforms());
     connect(action, &QAction::triggered, this, [&](bool checked) {
@@ -1235,6 +1244,16 @@ void KeyframesDock::setTimeScale(double value)
     emit timeScaleChanged();
 }
 
+void KeyframesDock::setZoomScale(double scale)
+{
+    const double clamped = qBound(0.01, scale, 27.01);
+    if (!m_qview.rootObject()) {
+        setTimeScale(clamped);
+        return;
+    }
+    emit setZoom(std::pow(std::max(0.0, clamped - 0.01), 1.0 / 3.0));
+}
+
 /*!
     \qmlmethod void KeyframesDock::load(bool force)
     \brief Loads (or reloads if \a force is \c true) the Keyframes panel for the current filter.
@@ -1307,6 +1326,9 @@ void KeyframesDock::onKeyframeRightClicked()
     }
     m_keyTypePrevMenu->setEnabled(!firstKey);
     m_keyTypeNextMenu->setEnabled(!lastKey);
+    Actions["keyframesMatchFirstAction"]->setVisible(
+        lastKey && m_model.keyframeCount(currentParameter()) >= 2
+        && m_model.data(m_model.index(currentParameter()), KeyframesModel::LoopRole).toBool());
     m_keyMenu->popup(QCursor::pos());
 }
 

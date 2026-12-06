@@ -222,7 +222,7 @@ QPushButton#importButton:pressed {
                 <enum>Qt::FocusPolicy::StrongFocus</enum>
                </property>
                <property name="toolTip">
-                <string>Haga clic para importar archivos</string>
+                <string>Click to import files</string>
                </property>
                <property name="text">
                 <string/>
