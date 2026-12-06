@@ -476,6 +476,22 @@
   - **Nota de compilación:** tras cambiar un `.ui`, ninja a veces regenera `ui_*.h` sin recompilar el `.cpp` (AUTOUIC). Si un texto no cambia, basta con compilar otra vez.
   - **Pruebas:** 5 tests más en `tests/test_windows_translations_verification.py` (12 en total). `--fast`: **821/821 (exit 0)**. clang-format-14 limpio.
 
+- **Análisis del proyecto y rutas a futuro (`docs/analisis-y-rutas-2026-12.md` (nuevo), `docs/ROADMAP_SHOTCUT_AI.md`):** [COMPLETADO — PENDIENTE DE DECISIONES DE FOX]
+  - **Contexto:** Fox pidió analizar cómo va el programa y planificar mejoras y rutas. A mitad del trabajo pidió también que las apps instaladas muestren «Actualizar» cuando él actualice el repositorio.
+  - **Hallazgos:**
+    - el Shotcut oficial lleva 143 commits más desde el fork (`ce58962`, 21/09), con su asistente *Coproducer* (chat con `llama.cpp` u OpenAI) y un MCP de solo lectura (4 herramientas). Traerlos hoy: 13 archivos en conflicto, unos 24 bloques (fusión de prueba con `git merge-tree`);
+    - en español, con un proyecto abierto, «Exportar» se oculta a 1280 px y el chip IA a 1366 px (medido en la app real);
+    - la IA no puede exportar (no hay herramienta), así que no puede entregar un vídeo;
+    - 0 releases: los artefactos caducan a los 90 días;
+    - la mayoría de las pruebas leen el código en lugar de ejecutar la app;
+    - siguen pendientes la prueba con usuarios y la medición de Whisper.
+  - **Plan:**
+    - Etapa 0: arreglos rápidos (Exportar siempre visible, pestaña cortada, nombres de idioma, humo en vivo en Linux);
+    - Etapa 1: sincronizar con el oficial;
+    - Etapa 2: release por fusión y botón «Actualizar» (con el comprobador de versiones de Shotcut apuntando a `api.github.com/repos/Foxlith/Shotcut-AI/releases/latest`);
+    - Etapas 3–6: exportar, EditPlan, chat dentro de la app y revisión/*evals*.
+  - **Ruta del chat con Claude:** el conector MCP de la API no llega a `127.0.0.1`, así que las 33 herramientas irían como herramientas propias (*tool use*) por HTTP desde la app, con caché de prompts. Mejor como proveedor del *Coproducer* tras sincronizar.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
