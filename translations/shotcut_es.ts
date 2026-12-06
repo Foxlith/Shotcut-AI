@@ -7773,6 +7773,102 @@ El modo seguro desactiva los complementos externos.
         <source>MCP endpoint copied to clipboard.</source>
         <translation>Punto de acceso MCP copiado al portapapeles.</translation>
     </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Check for Updates</source>
+        <translation>Buscar actualizaciones</translation>
+    </message>
+    <message>
+        <source>Check for Updates at Startup</source>
+        <translation>Buscar actualizaciones al iniciar</translation>
+    </message>
+    <message>
+        <source>Checking for updates...</source>
+        <translation>Buscando actualizaciones...</translation>
+    </message>
+    <message>
+        <source>Could not check for updates: %1</source>
+        <translation>No se pudo buscar actualizaciones: %1</translation>
+    </message>
+    <message>
+        <source>Could not read the latest version of Shotcut AI.</source>
+        <translation>No se pudo leer la última versión de Shotcut AI.</translation>
+    </message>
+    <message>
+        <source>Could not save the update to %1</source>
+        <translation>No se pudo guardar la actualización en %1</translation>
+    </message>
+    <message>
+        <source>Could not start the installer of the update.</source>
+        <translation>No se pudo abrir el instalador de la actualización.</translation>
+    </message>
+    <message>
+        <source>Downloading Shotcut AI %1...</source>
+        <translation>Descargando Shotcut AI %1...</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Más tarde</translation>
+    </message>
+    <message>
+        <source>Open Download Page</source>
+        <translation>Abrir la página de descarga</translation>
+    </message>
+    <message>
+        <source>Shotcut AI %1 is available. Click here to update.</source>
+        <translation>Shotcut AI %1 está disponible. Haz clic aquí para actualizar.</translation>
+    </message>
+    <message>
+        <source>Shotcut AI %1 is available. You have %2.</source>
+        <translation>Shotcut AI %1 está disponible. Tienes la %2.</translation>
+    </message>
+    <message>
+        <source>Shotcut AI closes, installs the new version and opens again with your project, unsaved changes included.</source>
+        <translation>Shotcut AI se cerrará, instalará la versión nueva y se volverá a abrir con tu proyecto, incluidos los cambios sin guardar.</translation>
+    </message>
+    <message>
+        <source>Shotcut AI updated to version %1</source>
+        <translation>Shotcut AI se actualizó a la versión %1</translation>
+    </message>
+    <message>
+        <source>The download of the update failed: %1</source>
+        <translation>Falló la descarga de la actualización: %1</translation>
+    </message>
+    <message>
+        <source>The download of the update is incomplete. Try again later.</source>
+        <translation>La descarga de la actualización está incompleta. Inténtalo más tarde.</translation>
+    </message>
+    <message>
+        <source>The downloaded update does not match the published one; it was not installed.</source>
+        <translation>La actualización descargada no coincide con la publicada; no se instaló.</translation>
+    </message>
+    <message>
+        <source>The update was canceled.</source>
+        <translation>Se canceló la actualización.</translation>
+    </message>
+    <message>
+        <source>This copy was not installed with the installer: the download page opens so that you get the new version.</source>
+        <translation>Esta copia no se instaló con el instalador: se abrirá la página de descarga para que obtengas la versión nueva.</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Actualizar</translation>
+    </message>
+    <message>
+        <source>Update Now</source>
+        <translation>Actualizar ahora</translation>
+    </message>
+    <message>
+        <source>Update Shotcut AI</source>
+        <translation>Actualizar Shotcut AI</translation>
+    </message>
+    <message>
+        <source>You have the latest version of Shotcut AI (%1).</source>
+        <translation>Tienes la última versión de Shotcut AI (%1).</translation>
+    </message>
 </context>
 <context>
     <name>MarkersDock</name>

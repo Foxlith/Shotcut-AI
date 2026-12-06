@@ -5,6 +5,8 @@ name: Build Windows (Shotcut AI)
 # - Shotcut-AI-Setup: the installer (it asks whether to put a shortcut on the desktop);
 # - Shotcut-AI-windows-x64: the portable folder as a zip; extract it and run
 #   "Shotcut AI.exe".
+# On master it also publishes both as a GitHub release (v<year>.<month>.<day>.<run>), the
+# one that the Update button of installed copies finds (src/updatecheck.cpp).
 
 on:
   workflow_dispatch:
@@ -25,6 +27,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
     defaults:
       run:
         shell: msys2 {0}
@@ -95,7 +99,9 @@ jobs:
 
       - name: Configure
         run: |
-          VERSION=$(date +%y.%m.%d | sed -E 's/(^|\.)0+([0-9])/\1\2/g')
+          # Year.month.day.run: two builds of the same day are different versions, so the
+          # Update button can tell which is newer.
+          VERSION=$(date +%y.%m.%d | sed -E 's/(^|\.)0+([0-9])/\1\2/g').${{ github.run_number }}
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           CXXFLAGS="-DSHOTCUT_NOUPGRADE" cmake -G Ninja -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
@@ -321,3 +327,18 @@ jobs:
           name: Shotcut-AI-windows-x64
           path: dist/Shotcut-AI
           compression-level: 9
+
+      - name: Publish the release
+        # Every merge to master: a release with the installer and the portable zip. Installed
+        # copies see it from Help > Check for Updates or at startup, and show "Update".
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && success()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path dist\Shotcut-AI\* -DestinationPath dist\Shotcut-AI-windows-x64.zip -CompressionLevel Optimal
+          # The notes are the pull request that was merged, else the commit message.
+          $notes = gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0] | "## \(.title)\n\n\(.body)"'
+          if (-not $notes) { $notes = git log -1 --format=%B }
+          $notes | Out-File -FilePath notes.md -Encoding utf8
+          gh release create "v$env:VERSION" dist\Shotcut-AI-Setup.exe dist\Shotcut-AI-windows-x64.zip --title "Shotcut AI $env:VERSION" --notes-file notes.md --latest

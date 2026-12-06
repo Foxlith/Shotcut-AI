@@ -135,6 +135,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     print("  14. tests.test_windows_translations_verification (Windows: the chosen language loads)")
     print("  15. tests.test_stage0_quick_fixes_verification (Stage 0: Export stays, names, live CI)")
     print("  16. tests.test_stage1_upstream_sync_verification (Stage 1: up to date with upstream Shotcut)")
+    print("  17. tests.test_stage2_update_button_verification (Stage 2: releases and the Update button)")
     print("=" * 78)
 
     import tests.test_adversarial_branding_m1_dark
@@ -153,6 +154,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     import tests.test_windows_translations_verification
     import tests.test_stage0_quick_fixes_verification
     import tests.test_stage1_upstream_sync_verification
+    import tests.test_stage2_update_button_verification
 
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
@@ -189,6 +191,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     suite.addTests(loader.loadTestsFromModule(tests.test_windows_translations_verification))
     suite.addTests(loader.loadTestsFromModule(tests.test_stage0_quick_fixes_verification))
     suite.addTests(loader.loadTestsFromModule(tests.test_stage1_upstream_sync_verification))
+    suite.addTests(loader.loadTestsFromModule(tests.test_stage2_update_button_verification))
 
     # 3. Runtime UI & stress recovery
     if no_gui:

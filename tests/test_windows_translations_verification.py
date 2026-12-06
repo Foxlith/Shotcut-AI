@@ -123,15 +123,20 @@ class TestR1RestartWithoutFuss(unittest.TestCase):
                         "the question is only for running jobs")
 
     def test_unsaved_changes_survive_the_restart(self):
-        body = function(self.main_window, "void MainWindow::restartForLanguage")
-        self.assertIn("doAutosave();", body)
-        self.assertLess(body.index("doAutosave();"), body.index("setFileName(QString())"),
+        # Since Stage 2 the session part is shared with the Update button.
+        keep = function(self.main_window, "bool MainWindow::keepSessionForRestart")
+        self.assertIn("doAutosave();", keep)
+        self.assertLess(keep.index("doAutosave();"), keep.index("setFileName(QString())"),
                         "the auto-save file is detached so that it is not removed")
-        self.assertIn("continueModified()", body, "a failed auto-save asks as on closing")
-        self.assertIn("Settings.setRestartSession(project, m_player->position(), modified)", body)
-        self.assertIn("m_restartKeepsProject = true;", body)
+        self.assertIn("continueModified()", keep, "a failed auto-save asks as on closing")
+        self.assertIn("Settings.setRestartSession(project, m_player->position(), modified, reason)",
+                      keep)
+        self.assertIn("m_restartKeepsProject = true;", keep)
+        body = function(self.main_window, "void MainWindow::restartForLanguage")
+        self.assertIn('keepSessionForRestart(QStringLiteral("language"))', body)
         self.assertIn("m_exitCode = EXIT_RESTART;", body)
         self.assertIn("if (isVisible())", body, "an aborted restart goes back to normal")
+        self.assertIn("cancelSessionForRestart();", body)
         close = function(self.main_window, "void MainWindow::closeEvent")
         self.assertIn("(m_restartKeepsProject || continueModified())", close)
 
@@ -150,7 +155,7 @@ class TestR1RestartWithoutFuss(unittest.TestCase):
 
     def test_settings_and_spanish(self):
         settings = read(SETTINGS_CPP)
-        for key in ("restart/project", "restart/position", "restart/modified"):
+        for key in ("restart/project", "restart/position", "restart/modified", "restart/reason"):
             self.assertIn('"%s"' % key, settings)
         self.assertIn('settings.remove("restart")', settings)
         self.assertIn("<translation>Idioma: %1</translation>", read(SPANISH))

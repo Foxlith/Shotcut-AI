@@ -72,6 +72,20 @@ Por qué se eligieron estos gestos: [estudio-capcut-linea-de-tiempo.md](estudio-
 
 Cuando te guste el resultado, pulsa **Exportar** (el botón naranja de arriba a la derecha), elige **YouTube** en la lista de formatos y pulsa *Exportar vídeo/audio*. También puedes pedirle a Claude: «prepara mi vídeo para YouTube».
 
+## 6. Actualizar
+
+Cuando hay una versión nueva de Shotcut AI, aparece un botón naranja **Actualizar** arriba, junto a *Tareas*. Shotcut AI lo comprueba al abrirse, como mucho una vez al día. También puedes comprobarlo en *Ayuda > Buscar actualizaciones*.
+
+Al pulsar **Actualizar ahora**, Shotcut AI:
+1. descarga el instalador nuevo;
+2. comprueba que es el publicado;
+3. se cierra y se instala encima;
+4. se vuelve a abrir con tu proyecto, incluso con los cambios sin guardar.
+
+Si usas la versión portable (el zip), el botón abre la página de descarga.
+
+Para que no lo compruebe solo, desmarca *Ajustes > Buscar actualizaciones al iniciar*.
+
 ## Problemas comunes
 
 - **Claude no ve Shotcut AI:** Shotcut AI tiene que estar abierto con el punto en amarillo o verde. Cierra Claude Desktop del todo y vuelve a abrirlo.

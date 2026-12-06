@@ -353,11 +353,40 @@ bool ShotcutSettings::restartModified() const
     return settings.value("restart/modified", false).toBool();
 }
 
-void ShotcutSettings::setRestartSession(const QString &project, int position, bool modified)
+bool ShotcutSettings::updateCheckEnabled() const
+{
+    return settings.value("update/check", true).toBool();
+}
+
+void ShotcutSettings::setUpdateCheckEnabled(bool enabled)
+{
+    settings.setValue("update/check", enabled);
+}
+
+QDateTime ShotcutSettings::updateLastCheck() const
+{
+    return settings.value("update/lastCheck").toDateTime();
+}
+
+void ShotcutSettings::setUpdateLastCheck(const QDateTime &when)
+{
+    settings.setValue("update/lastCheck", when);
+}
+
+QString ShotcutSettings::restartReason() const
+{
+    return settings.value("restart/reason", "language").toString();
+}
+
+void ShotcutSettings::setRestartSession(const QString &project,
+                                        int position,
+                                        bool modified,
+                                        const QString &reason)
 {
     settings.setValue("restart/project", project);
     settings.setValue("restart/position", position);
     settings.setValue("restart/modified", modified);
+    settings.setValue("restart/reason", reason);
     settings.sync();
 }
 

@@ -203,16 +203,16 @@ Shotcut ya trae un comprobador de versiones:
 
 Hoy está desactivado (`-DSHOTCUT_NOUPGRADE`) porque consulta `check.shotcut.org`, la web del Shotcut oficial. El plan es que consulte nuestro repositorio:
 
-- [ ] **2.1 Una release por cada fusión en `master`.**
+- [x] **2.1 Una release por cada fusión en `master`.**
   - El workflow de Windows, al compilar `master`, crea una *GitHub Release* `vAA.MM.DD.N` (N = número de run) con `Shotcut-AI-Setup.exe` y el zip.
   - Las notas salen del PR fusionado.
   - La versión lleva un cuarto número porque hoy dos builds del mismo día salen con la misma versión (`26.12.6`).
   - Los enlaces son fijos y públicos, sin cuenta de GitHub y sin caducidad.
-- [ ] **2.2 La app pregunta a GitHub si hay versión nueva.**
+- [x] **2.2 La app pregunta a GitHub si hay versión nueva.**
   - Consulta `https://api.github.com/repos/Foxlith/Shotcut-AI/releases/latest` al arrancar (como mucho una vez al día) y compara `tag_name` con la versión instalada (`QVersionNumber`).
   - Solo hace esa petición: no envía datos del usuario.
   - Se puede apagar en *Ajustes*. Se reutiliza el código de Shotcut cambiando la URL y la lectura del JSON.
-- [ ] **2.3 Botón naranja «Actualizar» en la barra superior** cuando hay versión nueva, junto a *Exportar* (respetando la 0.1). Al pulsarlo, un diálogo muestra la versión y las novedades y ofrece **Actualizar ahora**:
+- [x] **2.3 Botón naranja «Actualizar» en la barra superior** cuando hay versión nueva, junto a *Exportar* (respetando la 0.1). Al pulsarlo, un diálogo muestra la versión y las novedades y ofrece **Actualizar ahora**:
   - descarga `Shotcut-AI-Setup.exe` de la release con barra de progreso;
   - comprueba su SHA-256 con el `digest` que publica GitHub;
   - guarda los cambios sin guardar como en el cambio de idioma (`restartForLanguage()`, autoguardado sin preguntas);
@@ -220,11 +220,25 @@ Hoy está desactivado (`-DSHOTCUT_NOUPGRADE`) porque consulta `check.shotcut.org
   - al terminar, el instalador vuelve a abrir Shotcut AI.
 
   Con la versión portable (zip), el botón abre la página de la release.
-- [ ] **2.4 Pruebas.**
+- [x] **2.4 Pruebas.**
   - En el CI: instalar la versión N, publicar una N+1 de prueba y comprobar que la app la detecta. La consulta a GitHub se simula con un servidor local.
   - En el PC de Fox: el botón aparece tras una fusión y la actualización conserva el proyecto.
 
 *Acepta si:* Fox fusiona un PR, y una app instalada antes muestra «Actualizar» al abrirse; tras pulsarlo, vuelve abierta, en la versión nueva y con su proyecto.
+
+✅ Hecho:
+- `src/updatecheck.cpp`, con 7 casos QtTest;
+- botón, menús y descarga en `mainwindow.cpp`;
+- `[Run]` con `Check: IsUpdate` en `shotcut-ai.iss`;
+- paso *Publish the release* en el workflow.
+
+Probado en la app real con un servidor local que imita a GitHub:
+- aparece *Actualizar*;
+- el diálogo, en español, explica qué pasará;
+- la descarga se comprueba y una alterada se rechaza («no coincide con la publicada»);
+- si el instalador no se puede abrir, el proyecto sigue intacto.
+
+La primera release se publicará al fusionar este trabajo en `master`. Desde esa versión, las copias instaladas avisarán de las siguientes; la que Fox tiene hoy no sabe buscar actualizaciones.
 
 ### Etapa 3 — La IA termina el trabajo (L), Entrega 2
 

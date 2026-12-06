@@ -112,6 +112,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   mainwindow.ui
   mltcontroller.cpp mltcontroller.h
   mltxmlchecker.cpp mltxmlchecker.h
+  updatecheck.cpp updatecheck.h
   models/actionsmodel.cpp models/actionsmodel.h
   models/addonservicemodel.cpp models/addonservicemodel.h
   models/alignclipsmodel.cpp models/alignclipsmodel.h

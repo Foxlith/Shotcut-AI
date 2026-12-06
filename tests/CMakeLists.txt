@@ -28,6 +28,14 @@ target_include_directories(test_mcp_protocol PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mcp_protocol PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME mcp_protocol COMMAND test_mcp_protocol)
 
+add_executable(test_update_check
+  test_update_check.cpp
+  ${CMAKE_SOURCE_DIR}/src/updatecheck.cpp
+)
+target_include_directories(test_update_check PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_update_check PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME update_check COMMAND test_update_check)
+
 add_executable(test_dataqueue
   test_dataqueue.cpp
 )

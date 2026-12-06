@@ -20,6 +20,7 @@
 
 #include "mltcontroller.h"
 #include "mltxmlchecker.h"
+#include "updatecheck.h"
 
 #include <QDateTime>
 #include <QMainWindow>
@@ -272,6 +273,19 @@ private:
     /// Restarting for a language: the unsaved changes are kept in the auto-save file.
     bool m_restartKeepsProject{false};
     void restartForLanguage();
+    /// Keeps the project, its unsaved changes and the playhead for a restart that Shotcut
+    /// AI does on its own; reason is "language" or "update". False if the person cancels.
+    bool keepSessionForRestart(const QString &reason);
+    void cancelSessionForRestart();
+    QString m_restartProject;
+    void setupUpdateCheck();
+    void checkForUpdate(bool interactive);
+    void onUpdateTriggered();
+    void downloadAndInstallUpdate();
+    QNetworkAccessManager *m_updateNetwork{nullptr};
+    QToolButton *m_updateButton{nullptr};
+    QAction *m_updateAction{nullptr};
+    UpdateCheck::Release m_latestRelease;
     bool m_syncingZoom{false};
 
 public slots:

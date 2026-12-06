@@ -532,6 +532,36 @@
 
     `--fast`: **848/848 (exit 0)**. clang-format-14 limpio en todo `src`.
 
+- **Etapa 2 del análisis: releases y botón «Actualizar» (`src/updatecheck.cpp/.h`, `tests/test_update_check.cpp`, `tests/test_stage2_update_button_verification.py`, `scripts/add_translations.py` (nuevos), `src/mainwindow.cpp/.h`, `src/settings.cpp/.h`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `packaging/windows/shotcut-ai.iss`, `.github/workflows/build-windows-shotcut-ai.yml`, `translations/shotcut_es.ts`, `docs/guia-principiante.md`, `tests/test_windows_translations_verification.py`):** [COMPLETADO — PROBADO EN LA APP REAL CON UN GITHUB SIMULADO]
+  - **Pedido por Fox:** «que cuando yo actualice la app desde el repositorio, en las apps ya bajadas me aparezca actualizar».
+  - **Releases:**
+    - cada build de `master` publica la release `v<aa>.<m>.<d>.<run>` con el instalador, el zip y las notas del PR fusionado (`gh release create --latest`);
+    - la versión lleva el número de run porque dos builds del mismo día salían con la misma versión.
+  - **Comprobación** (`src/updatecheck.cpp`, solo Qt Core; QtTest `update_check` con 7 casos):
+    - consulta `api.github.com/repos/Foxlith/Shotcut-AI/releases/latest` (o `SHOTCUT_AI_UPDATE_URL` en las pruebas);
+    - solo acepta direcciones https de GitHub;
+    - descarta borradores y versiones mal formadas;
+    - compara con `QVersionNumber`; una copia de desarrollo (`adhoc`) nunca pide actualizar;
+    - es una copia instalada si hay `unins000.exe` junto a `bin/`.
+  - **App:**
+    - se comprueba 5 s después de abrir, como mucho una vez cada 20 h, si `update/check` está activado (lo está por defecto). Los menús son *Ayuda > Buscar actualizaciones* y *Ajustes > Buscar actualizaciones al iniciar*;
+    - el botón naranja **Actualizar** va junto a *Tareas* y se compacta como los demás (*Exportar* sigue sin ocultarse);
+    - el diálogo muestra la versión nueva y la actual, las notas en «Mostrar detalles» y los botones *Actualizar ahora* y *Más tarde*;
+    - una copia instalada:
+      1. descarga el instalador con barra de progreso;
+      2. comprueba su tamaño y su SHA-256 (el `digest` que publica GitHub);
+      3. guarda la sesión con `keepSessionForRestart("update")`, la parte que comparte con el cambio de idioma;
+      4. ejecuta el instalador con `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1` y se cierra;
+    - el instalador, con `[Run] … Check: IsUpdate`, vuelve a abrir Shotcut AI, que restaura el proyecto y avisa «Shotcut AI se actualizó a la versión …»;
+    - una copia portable abre la página de la release.
+  - **Probado en la app real con `mock_releases.py`,** un servidor local que imita a GitHub:
+    - aparece *Actualizar* a 1366 px con *Exportar* visible;
+    - el diálogo sale en español;
+    - la descarga se comprueba y, como el «instalador» de prueba no es ejecutable en Linux, la app avisa y cancela el reinicio sin tocar el proyecto;
+    - con un SHA-256 distinto avisa «La actualización descargada no coincide con la publicada; no se instaló» y borra el archivo.
+  - **Traducciones:** `scripts/add_translations.py` añade mensajes nuevos al `.ts` sin reordenarlo (24 textos).
+  - `--fast`: **858/858 (exit 0)**. `ctest` 10/10. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -558,7 +588,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 848 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 858 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

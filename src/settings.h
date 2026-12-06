@@ -20,6 +20,7 @@
 
 #include <framework/mlt_types.h>
 #include <QByteArray>
+#include <QDateTime>
 #include <QKeySequence>
 #include <QObject>
 #include <QRect>
@@ -132,7 +133,16 @@ public:
     QString restartProject() const;
     int restartPosition() const;
     bool restartModified() const;
-    void setRestartSession(const QString &project, int position, bool modified);
+    /// Look for a new version of Shotcut AI on GitHub at most once a day (on by default).
+    bool updateCheckEnabled() const;
+    void setUpdateCheckEnabled(bool enabled);
+    QDateTime updateLastCheck() const;
+    void setUpdateLastCheck(const QDateTime &when);
+    QString restartReason() const;
+    void setRestartSession(const QString &project,
+                           int position,
+                           bool modified,
+                           const QString &reason = QStringLiteral("language"));
     void clearRestartSession();
     QThread::Priority jobPriority() const;
     void setJobPriority(const QString &);
