@@ -547,8 +547,36 @@ Se copiaron los comandos para que puedas ejecutarlos en una terminal.</translati
         <translation>Revisa el formato, el sonido y el inicio para YouTube.</translation>
     </message>
     <message>
-        <source>Get my video ready for YouTube (16:9, 1080p): check the format of the project, that the sound is about -14 LUFS and never clips, that the first seconds are strong and that there are no black gaps. Then tell me how to export it (Export, YouTube preset).</source>
-        <translation>Prepara mi vídeo para YouTube (16:9, 1080p): revisa el formato del proyecto, que el sonido esté en unos -14 LUFS y nunca se sature, que los primeros segundos sean fuertes y que no haya huecos en negro. Después dime cómo exportarlo (Exportar, preajuste de YouTube).</translation>
+        <source>AI: exporting %1</source>
+        <translation>IA: exportando %1</translation>
+    </message>
+    <message>
+        <source>Add marker</source>
+        <translation>Añadir marcador</translation>
+    </message>
+    <message>
+        <source>Add title</source>
+        <translation>Añadir título</translation>
+    </message>
+    <message>
+        <source>Add transition</source>
+        <translation>Añadir transición</translation>
+    </message>
+    <message>
+        <source>Get my video ready for YouTube (16:9, 1080p): check the format of the project, that the sound is about -14 LUFS and never clips, that the first seconds are strong and that there are no black gaps. Then export it with export_video (youtube_1080p) and tell me where the file is.</source>
+        <translation>Prepara mi vídeo para YouTube (16:9, 1080p): revisa el formato del proyecto, que el sonido esté en unos -14 LUFS y nunca se sature, que los primeros segundos sean fuertes y que no haya huecos en negro. Después expórtalo con export_video (youtube_1080p) y dime dónde está el archivo.</translation>
+    </message>
+    <message>
+        <source>Normalize audio</source>
+        <translation>Normalizar el audio</translation>
+    </message>
+    <message>
+        <source>Set volume</source>
+        <translation>Cambiar el volumen</translation>
+    </message>
+    <message>
+        <source>Titles</source>
+        <translation>Títulos</translation>
     </message>
 </context>
 <context>

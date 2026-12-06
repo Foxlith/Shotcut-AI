@@ -200,7 +200,7 @@ usa.
 | **Fase 11** | Línea de tiempo al estilo CapCut (pedida por Fox el 27/11/2026): Ctrl+B, Q y W; vista previa al pasar el ratón; guía del imán; duración en el clip. Estudio: [estudio-capcut-linea-de-tiempo.md](estudio-capcut-linea-de-tiempo.md) | ✅ Hecha |
 | **Entrega UX** | Para quien no sabe editar (pedida por Fox el 27/11/2026): panel *Asistente IA*, *Conectar con Claude* en un clic, recetas MCP, instrucciones para principiantes, Python incluido, `Shotcut AI.exe` con icono e instalador con acceso directo. Guía: [guia-principiante.md](guia-principiante.md) | ✅ Hecha (Fase 10 de `plan.md`) |
 | **Mantenimiento** (propuesta del 06/12/2026) | Arreglos rápidos (Exportar siempre visible), sincronizar con el Shotcut oficial, una release por cada fusión y botón «Actualizar». Ver [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md) | Pendiente de decisión de Fox |
-| Entrega 2 | 3.1 exportar (YouTube 1080p/4K y borrador), 3.2 transiciones, 3.3 títulos, 3.5 volumen y normalización, 3.9 marcadores | Pendiente |
+| Entrega 2 | 3.1 exportar (YouTube 1080p/4K y borrador), 3.2 transiciones, 3.3 títulos, 3.5 volumen y normalización, 3.9 marcadores | ✅ Hecha (Etapa 3 de [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md)): `export_video`, `get_jobs`, `add_transition`, `add_title`, `set_volume`, `normalize_audio`, `add_marker`, `list_markers`. Falta el *ducking* (Entrega 4) |
 | Entrega 3 | Fase 2: EditPlan v1, validador, `apply_edit_plan` (un *undo*), `export_edit_plan`, `dry_run` | Pendiente |
 | Entrega 4 | Fase 4 + 3.4 subtítulos, 3.6 velocidad, 3.7 reencuadre (9:16), 3.8 color, *ducking* | Pendiente |
 | Entrega 5 | Fase 5: brief, Skill `editor-video`, estilos, plugin de Claude Code; voz local (Piper) | Pendiente |
@@ -222,20 +222,20 @@ usa.
 
 ### Fase 3 — Herramientas de acabado profesional
 
-- [ ] **3.1** **Exportar/renderizar** con perfiles: `youtube_1080p`, `youtube_4k`, `reel_9x16`,
+- [x] **3.1** **Exportar/renderizar** con perfiles: `youtube_1080p`, `youtube_4k`, `reel_9x16`,
       `borrador_rapido` (baja resolución). Debe informar del progreso y del archivo final.
-- [ ] **3.2** **Transiciones** entre clips: fundido cruzado, barrido y corte seco, con duración.
-- [ ] **3.3** **Textos y títulos** con estilo: fuente, tamaño, color, posición, fondo, animación de
+- [x] **3.2** **Transiciones** entre clips: fundido cruzado, barrido y corte seco, con duración.
+- [x] **3.3** **Textos y títulos** con estilo: fuente, tamaño, color, posición, fondo, animación de
       entrada y salida.
 - [ ] **3.4** **Subtítulos** a partir de la transcripción (Fase 1.5), con estilos (clásico, "reel"
       con palabra resaltada).
-- [ ] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
+- [x] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
       normalización a −14 LUFS para redes.
 - [ ] **3.6** **Velocidad:** cámara lenta, acelerado y rampa de velocidad.
 - [ ] **3.7** **Encuadre y reencuadre:** convertir 16:9 a 9:16 siguiendo al sujeto, zoom/*Ken Burns*,
       imagen dentro de imagen.
 - [ ] **3.8** **Color:** LUTs y ajustes básicos (exposición, contraste, saturación, temperatura).
-- [ ] **3.9** **Marcadores** en la línea de tiempo, para que la IA y el usuario anoten momentos.
+- [x] **3.9** **Marcadores** en la línea de tiempo, para que la IA y el usuario anoten momentos.
 
 ### Fase 4 — Bucle de revisión: la IA verifica su trabajo
 
@@ -420,5 +420,6 @@ Puntos de partida que el Skill `editor-video` debe aplicar salvo que el brief di
 | 28/09/2026 | Decisiones | Por entregas con PR; todo en `Shotcut-AI`; todo local; YouTube 16:9 primero; EditPlan en C++ |
 | 28/09/2026 | Entrega 1 (Fase 0) | `docs/build-windows.md`, `scripts/sc.py`, muestras sintéticas y los 4 problemas de la sección 2 resueltos |
 | 28/09/2026 | Entrega 1 (Fase 1) | `shotcut-analysis` con 11 herramientas. En pruebas: cortes al fotograma exacto, silencios a ±0,1 s, tempo ±2 BPM, volumen ±1 dB. `whisper-cli` en el zip (vuelve *Speech to Text*) |
+| 06/12/2026 | Entrega 2 | 8 herramientas para terminar un vídeo; 41 en total. Exporta un MP4 de verdad y `get_jobs` lo sigue. Probado en la app real y en la prueba en vivo del CI |
 | 06/12/2026 | Análisis y rutas | Estado del proyecto, 143 commits oficiales sin traer (con *Coproducer* y MCP propios), Exportar oculto a 1280 px en español, la IA aún no exporta. Propuesta de etapas y botón «Actualizar» ([analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md)) |
 | 27/11/2026 | Entrega UX | Panel *Asistente IA* (estado de la IA con colores, *Conectar con Claude* en un clic, 7 peticiones para copiar y *Lo que cambió la IA* con *Deshacer este paso*), 7 recetas MCP e instrucciones para principiantes, encender y apagar sin reiniciar, botón **IA** que nunca deja fuera a *Exportar*, Python incluido, `Shotcut AI.exe` con icono en lugar del `.bat` e instalador que pregunta por el acceso directo en el escritorio. Probado en la app real en Linux y en el build de Windows (instalador, accesos directos, lanzador y Python incluido). Queda la prueba con alguien que no edita ([guia-principiante.md](guia-principiante.md)) |

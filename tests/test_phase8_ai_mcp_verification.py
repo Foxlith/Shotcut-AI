@@ -8,7 +8,7 @@ Phase 8 Verification Suite: live AI system (MCP)
 - S2: One port: MCP at POST /mcp and the WebSocket through QWebSocketServer::handleConnection
 - P1: The protocol layer (src/ai/mcpprotocol.*) is Qt Core only and unit tested with QtTest,
       which the Linux CI runs
-- T1: The 33 tools: names, valid JSON schemas that refuse unknown arguments, read-only tools
+- T1: The 41 tools: names, valid JSON schemas that refuse unknown arguments, read-only tools
       annotated, every edit one undo step "AI: ..." and the docs list the same tools
 - T2: The tools reuse the user interface code (TimelineDock, PlaylistDock, FilterController)
       and the small new APIs (flushSelection, appendXml, appendFiles)
@@ -60,14 +60,18 @@ TOOLS = [
     "insert_clip", "overwrite_clip", "split_clip", "remove_clip", "move_clip", "trim_clip",
     "set_fade", "add_track", "set_track", "select_clips", "add_filter", "set_filter_param",
     "set_filter_enabled", "remove_filter",
+    # Stage 3 of docs/analisis-y-rutas-2026-12.md: finishing a video.
+    "export_video", "get_jobs", "add_transition", "add_title", "set_volume", "normalize_audio",
+    "add_marker", "list_markers",
 ]
 READ_ONLY_TOOLS = {"get_state", "get_timeline", "get_playlist", "get_frame", "list_actions",
-                   "list_filters", "get_clip_filters"}
+                   "list_filters", "get_clip_filters", "get_jobs", "list_markers"}
 # Tools that change the project: one undo step each.
 UNDOABLE_TOOLS = {"run_action", "add_to_playlist", "append_clip", "insert_clip",
                   "overwrite_clip", "split_clip", "remove_clip", "move_clip", "trim_clip",
                   "set_fade", "add_track", "set_track", "add_filter", "set_filter_param",
-                  "set_filter_enabled", "remove_filter"}
+                  "set_filter_enabled", "remove_filter", "add_transition", "add_title",
+                  "set_volume", "normalize_audio", "add_marker"}
 
 
 def read(path):
@@ -274,7 +278,7 @@ class TestPhase8Server(CodeTestCase):
     def test_t1_tools_are_registered(self):
         sources = tool_sources(self.tools)
         self.assertEqual(sorted(sources), sorted(TOOLS))
-        self.assertEqual(len(TOOLS), 33)
+        self.assertEqual(len(TOOLS), 41)
 
     def test_t1_schemas_are_valid_json_that_refuse_unknown_arguments(self):
         body = block(self.tools, "void AiTools::registerTools(Mcp::Server &server)")

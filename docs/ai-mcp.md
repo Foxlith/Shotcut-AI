@@ -152,8 +152,14 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `set_filter_param` | Cambia parámetros de un filtro de un clip. |
 | `set_filter_enabled` | Activa o desactiva un filtro de un clip. |
 | `remove_filter` | Quita un filtro de un clip. |
-
-Exportar vídeo desde la IA llegará en una entrega posterior.
+| `export_video` | Exporta la línea de tiempo a un MP4 en segundo plano, con el perfil `youtube_1080p`, `youtube_4k` o `draft` (360p rápido para revisar). Respeta la forma del proyecto: uno vertical sale vertical. Por defecto lo guarda en la carpeta Vídeos con el nombre del proyecto y no sobrescribe sin `overwrite`. |
+| `get_jobs` | Trabajos en segundo plano (exportaciones…): estado (`pending`, `running`, `done`, `failed`…), progreso, archivo y, si falla, el final del registro. |
+| `add_transition` | Fundido cruzado (con el audio mezclado) entre un clip y el anterior de su pista; los siguientes se mueven a la izquierda para no dejar hueco. |
+| `add_title` | Texto sobre el vídeo desde un tiempo y durante un rato, arriba, en el centro o abajo, en una pista «Títulos» que crea si no existe; color y fondo opcionales. |
+| `set_volume` | Cambia el volumen de un clip en dB (filtro *Ganancia / Volumen*; si ya lo tiene, cambia el mismo). |
+| `normalize_audio` | Iguala la sonoridad de un clip a −14 LUFS (u otro valor) con *Normalizar: una pasada*. |
+| `add_marker` | Pone un marcador (o un rango) en la línea de tiempo con una nota. |
+| `list_markers` | Marcadores de la línea de tiempo: texto, inicio, fin y color. |
 
 ### Ejemplos de peticiones
 
@@ -169,7 +175,7 @@ Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene
 | | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
 |---|---|---|
 | Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
-| Herramientas | Las 33 de arriba, que **editan** el proyecto, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Herramientas | Las 41 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
 | Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
 
 Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.

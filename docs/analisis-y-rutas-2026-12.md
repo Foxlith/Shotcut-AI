@@ -242,12 +242,19 @@ La primera release se publicará al fusionar este trabajo en `master`. Desde esa
 
 ### Etapa 3 — La IA termina el trabajo (L), Entrega 2
 
-- [ ] **3.1** `export_video` con perfiles `youtube_1080p`, `youtube_4k` y `borrador_rapido`. Usa los trabajos de exportación de Shotcut, informa del progreso y devuelve la ruta del archivo.
-- [ ] **3.2** Transiciones (fundido cruzado y corte).
-- [ ] **3.3** Títulos con estilo (filtro de texto).
-- [ ] **3.4** Volumen y normalización (−14 LUFS).
-- [ ] **3.5** Marcadores.
+- [x] **3.1** `export_video` con perfiles `youtube_1080p`, `youtube_4k` y `borrador_rapido`. Usa los trabajos de exportación de Shotcut, informa del progreso y devuelve la ruta del archivo.
+- [x] **3.2** Transiciones (fundido cruzado y corte).
+- [x] **3.3** Títulos con estilo (filtro de texto).
+- [x] **3.4** Volumen y normalización (−14 LUFS).
+- [x] **3.5** Marcadores.
 - *Acepta si:* con `sc.py`, la IA monta 3 clips con un título, un fundido y música normalizada, y exporta un `.mp4` que se reproduce bien.
+- ✅ 8 herramientas nuevas (41 en total): `export_video`, `get_jobs`, `add_transition`, `add_title`, `set_volume`, `normalize_audio`, `add_marker` y `list_markers`. Comprobado en la app real:
+  - un fundido de 1 s entre dos clips: 6 + 4 s quedan en 9 s;
+  - los títulos «Verano 2026» (centro, con fondo) y «Sígueme para más» (abajo) se ven en el vídeo;
+  - volumen −6 dB, normalización a −14 LUFS y un marcador;
+  - un borrador MP4 de 640×360 con H.264/AAC de 10 s, que `get_jobs` siguió de *running* a *done*.
+
+  La prueba en vivo del CI hace fundido, título, volumen y marcador, y los deshace.
 
 ### Etapa 4 — EditPlan (L), Entrega 3
 

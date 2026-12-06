@@ -31,6 +31,9 @@ REQUIRED_TOOLS = {
     "insert_clip", "overwrite_clip", "split_clip", "remove_clip", "move_clip", "trim_clip",
     "set_fade", "add_track", "set_track", "select_clips", "add_filter", "set_filter_param",
     "set_filter_enabled", "remove_filter",
+    # Stage 3: finishing a video.
+    "export_video", "get_jobs", "add_transition", "add_title", "set_volume", "normalize_audio",
+    "add_marker", "list_markers",
 }
 
 
@@ -202,12 +205,30 @@ def editing_checks(client, media):
                                                       "filter_id": filter_id})
         check(added_filter["filter"]["id"] == filter_id, "add_filter adds %s" % filter_id)
         tool(client, "undo")
+    # Stage 3: the two halves get a crossfade, a title, a volume and a marker; each is one
+    # undo step.
+    tool(client, "add_transition", {"track": track, "clip": 1, "duration": 0.2})
+    check(any(c.get("transition") for c in tool(client, "get_timeline", {"track": track})[0]
+              ["tracks"][0]["clips"]), "add_transition makes a crossfade between the halves")
+    titled, _ = tool(client, "add_title", {"text": "Shotcut AI", "start": 0, "duration": 1,
+                                           "position": "bottom"})
+    check(titled["clip"]["duration"] > 0, "add_title puts a title on track %d" % titled["track"])
+    volume, _ = tool(client, "set_volume", {"track": track, "clip": 0, "gain_db": -6})
+    check(float(volume["filter"]["parameters"]["level"]) == -6, "set_volume sets -6 dB")
+    tool(client, "add_marker", {"time": 0, "text": "start"})
+    markers, _ = tool(client, "list_markers")
+    check(len(markers["markers"]) >= 1, "add_marker and list_markers")
+    jobs, _ = tool(client, "get_jobs")
+    check(isinstance(jobs["jobs"], list), "get_jobs lists %d job(s)" % len(jobs["jobs"]))
+    for _ in range(4):
+        tool(client, "undo")
     tool(client, "seek", {"position": middle, "target": "project"})
     tool(client, "get_frame", {"width": 320})
     state, _ = tool(client, "get_state")
     # "AI: ..." in English; translated in other languages ("IA: ..." in Spanish).
     check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the last step is named %r"
           % state["undo"]["undo"])
+    # Split, append and add to playlist.
     for _ in range(3):
         tool(client, "undo")
     after, _ = tool(client, "get_state")

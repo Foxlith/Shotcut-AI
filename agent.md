@@ -562,6 +562,27 @@
   - **Traducciones:** `scripts/add_translations.py` añade mensajes nuevos al `.ts` sin reordenarlo (24 textos).
   - `--fast`: **858/858 (exit 0)**. `ctest` 10/10. clang-format-14 limpio.
 
+- **Etapa 3 del análisis / Entrega 2 del roadmap: la IA termina el vídeo (`src/ai/aitools.cpp`, `tests/test_stage3_finishing_tools_verification.py` (nuevo), `tests/test_phase8_ai_mcp_verification.py`, `tests/live_mcp_smoke.py`, `docs/ai-mcp.md`, `docs/ROADMAP_SHOTCUT_AI.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **8 herramientas nuevas (41 en total):**
+    - `export_video`: como *Exportar*, con `MLT.saveXML` del multipista, `autoclose`, un `consumer` avformat (libx264 por CRF, AAC, `+faststart`, `yuv420p`) y un `EncodeJob` en `JOBS`. Tiene los perfiles `youtube_1080p` (CRF 20), `youtube_4k` (CRF 18) y `draft` (360p, `veryfast`); el lado largo se adapta a la forma del proyecto. Por defecto escribe en Vídeos/<proyecto> (<perfil>).mp4; no sobrescribe sin `overwrite`, ni escribe encima de un archivo del proyecto, ni lanza dos exportaciones al mismo archivo;
+    - `get_jobs`: el estado sale de la señal `finished` (`followJob`), porque `isFinished()` es verdadero antes de arrancar. Si falla, devuelve el final del registro;
+    - `add_transition`: `addTransitionValid` y `Timeline::AddTransitionCommand` con *ripple*, el mismo fundido que al solapar clips;
+    - `add_title`: un clip `color:#00000000` en la pista «Títulos» (que crea si falta) con *Texto: simple* (`dynamicText`), arriba, en el centro o abajo, con fondo opcional;
+    - `set_volume` (`audioGain`, `level` en dB) y `normalize_audio` (`dynamic_loudness`, −14 LUFS): cambian el filtro que ya tenga el clip en vez de añadir otro;
+    - `add_marker` y `list_markers`, con `MarkersModel::append`, que se puede deshacer.
+  - **Para la IA:** las instrucciones explican cómo terminar un vídeo, y la receta *Prepara mi vídeo para YouTube* ya exporta con `export_video`.
+  - **Verificación en la app real:**
+    - fundido de 1 s: 6 + 4 s quedan en 9 s;
+    - dos títulos visibles en `get_frame`;
+    - −6 dB y luego −3 dB sobre el mismo filtro;
+    - normalización a −14 LUFS;
+    - un marcador «clímax»;
+    - borrador MP4 de 640×360 H.264/AAC de 10 s (`ffprobe`), seguido de *running* a *done*.
+
+    El chroot necesitó enlazar `melt-7` junto a `shotcut`; el zip de Windows ya trae `melt.exe`. `live_mcp_smoke.py` añade fundido, título, volumen, marcador y `get_jobs`, y lo deshace todo.
+  - **Pendiente para la Etapa 6:** justo después de `seek`, `get_frame` puede devolver el fotograma anterior (ya pasaba antes).
+  - `--fast`: **868/868 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -588,7 +609,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 858 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 868 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).
