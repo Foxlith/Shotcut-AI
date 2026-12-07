@@ -135,6 +135,17 @@ class TestU1Update(unittest.TestCase):
         self.assertIn('tr("Shotcut AI updated to version %1")', restore)
 
 
+class TestR1WindowsVersion(unittest.TestCase):
+    def test_resource_takes_four_numbers(self):
+        # windres refused "26,12,6,28,0": the build number is the fourth number.
+        rc = read(PROJECT_ROOT / "packaging" / "windows" / "shotcut.rc.in")
+        self.assertIn("FILEVERSION ${PRODUCT_VERSION}\n", rc)
+        self.assertNotIn("${PRODUCT_VERSION},0", rc)
+        cmake = read(SRC / "CMakeLists.txt")
+        self.assertIn('set(PRODUCT_VERSION "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},'
+                      '${PROJECT_VERSION_PATCH},${PRODUCT_VERSION_TWEAK}")', cmake)
+
+
 class TestT1Texts(unittest.TestCase):
     def test_spanish(self):
         spanish = read(SPANISH)

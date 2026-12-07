@@ -372,7 +372,12 @@ endif()
 
 if(WIN32)
   # Windows resource
-  string(REPLACE . , PRODUCT_VERSION ${PROJECT_VERSION})
+  # Windows wants exactly four numbers; Shotcut AI builds add a fourth (the build number).
+  set(PRODUCT_VERSION_TWEAK "${PROJECT_VERSION_TWEAK}")
+  if(PRODUCT_VERSION_TWEAK STREQUAL "")
+    set(PRODUCT_VERSION_TWEAK 0)
+  endif()
+  set(PRODUCT_VERSION "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},${PRODUCT_VERSION_TWEAK}")
   configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc.in ${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc)
   target_sources(shotcut PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc)
 
