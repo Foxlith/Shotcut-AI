@@ -603,6 +603,30 @@
   - **Verificación en la app real (chroot, Xvfb):** plan de 3 pistas con fundido cruzado, fundidos, brillo, dos títulos, música a −8 dB y 2 marcadores; modo `add` con fundido sobre el clip existente, música, título y exportación borrador (H.264 640×360, 11 s, `ffprobe`); plan erróneo con 8 errores a la vez; fallo a mitad que no deja nada; deshacer/rehacer que conserva los valores. `live_mcp_smoke.py` añade estas comprobaciones (43 herramientas).
   - `ctest` 11/11 (incluye `test_edit_plan`, 12 casos). `--fast`: **879/879 (exit 0)**. clang-format-14 limpio.
 
+- **Etapa 5 del análisis: el chat dentro de la app edita el vídeo (`src/coproducer/anthropicprovider.h/.cpp` y `stdiomcpclient.h/.cpp` (nuevos), `src/coproducer/chatprovider.h`, `src/docks/coproducerdock.*`, `src/dialogs/coproducersettingsdialog.*`, `src/docks/aiassistantdock.*`, `src/mainwindow.cpp`, `src/settings.*`, `src/windowstools.*`, `src/qml/views/coproducer/coproducer.qml`, `tests/test_anthropic_provider.cpp` y `tests/test_stage5_in_app_chat_verification.py` (nuevos), `docs/ai-mcp.md`, `docs/guia-principiante.md`, `docs/analisis-y-rutas-2026-12.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL CON UNA API SIMULADA]
+  - **Decisión 2:** los dos proveedores, y Claude por defecto (`coproducer/provider` = `claude`).
+  - **Proveedor Claude (`AnthropicProvider`):** usa HTTP directo, porque C++ no tiene SDK oficial. Lo hice siguiendo la skill `claude-api`.
+    - `POST /v1/messages` con `anthropic-version: 2026-10-21`, modelo `claude-opus-5-5` (también Sonnet 5.5 y Haiku 5.5), *streaming* SSE y `max_tokens` 16000. Sin `temperature` ni `thinking` (en Opus 5.5 el razonamiento siempre está activo).
+    - **Caché de prompts:** un punto en el *system*, que cubre las herramientas y las instrucciones, más la caché automática de nivel superior para la conversación.
+    - `eager_input_streaming` en cada herramienta, y `ClaudeStream` analiza el JSON de forma estricta: una entrada rota vuelve como `{"INVALID_JSON": …}` y la herramienta la rechaza.
+    - Con `max_tokens` o `refusal` no ejecuta nada. Con `tool_choice: none` se fuerza la respuesta al llegar al límite de rondas (nunca `any`/`tool`, que Opus 5.5 rechaza).
+    - Los bloques de razonamiento (con su firma) se devuelven tal cual en el bucle.
+    - Da errores claros para 401, 403, 404, 429 y 5xx/529, y para el tiempo agotado.
+  - **Herramientas en el chat:**
+    - el panel tiene su propio `AiTools` + `Mcp::Server` y ejecuta las 43 herramientas dentro de la app (`QTimer::singleShot` para salir de la señal de red), sin necesidad de activar el servidor MCP;
+    - cada paso sale en el chat («✓ IA: …») y en *Lo que cambió la IA* (`AiAssistantDock::watchTools`), y las imágenes de `get_frame` van a Claude;
+    - con Claude arranca también `shotcut-analysis` por stdio (`StdioMcpClient`) y suma sus 11 herramientas (`get_jobs` → `analysis_get_jobs`);
+    - el modelo local u OpenAI compatible recibe 15 herramientas básicas;
+    - el límite sube a 40 rondas.
+  - **Clave:** se guarda en `coproducer/claudeApiKey`, cifrada con DPAPI en Windows (`WindowsTools::protectSecret`, `crypt32`); si no hay, se usa `ANTHROPIC_API_KEY`.
+  - **Diálogo de ajustes:** opción «Claude (Anthropic)» con su modelo y su clave (cada proveedor guarda la suya) y el botón *Probar*. **Arreglo de seguridad:** el refresco automático de modelos de OpenAI ya no se lanza mientras el campo tiene la clave de Claude.
+  - **Pruebas:**
+    - `test_anthropic_provider` (6 casos): *stream* grabado partido en trozos, razonamiento con firma, JSON roto, evento de error y forma de la petición;
+    - en la app real, con `SHOTCUT_AI_CLAUDE_URL` apuntando a una API simulada (solo localhost), «quita los silencios y exporta» → `get_state`, `analyze_audio` (resultado real por stdio), `apply_edit_plan` con exportación → borrador H.264 640×360 de 7 s. Un *deshacer* lo quita todo y *rehacer* lo devuelve. La petición lleva 58 herramientas, la caché y el razonamiento firmado;
+    - la vía OpenAI/local, con otra API simulada, recibió 19 herramientas y ejecutó `append_clip` y `add_title`.
+  - **Pendiente (Fox):** probar con una clave real de Claude y con un modelo local descargado.
+  - `ctest` 12/12. `--fast`: **887/887 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -629,7 +653,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 879 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 887 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

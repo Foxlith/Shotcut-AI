@@ -18,8 +18,12 @@
 #include "coproducerdock.h"
 
 #include "Logger.h"
+#include "ai/aitools.h"
+#include "aiagentserver.h"
+#include "coproducer/anthropicprovider.h"
 #include "coproducer/localllamaserverprovider.h"
 #include "coproducer/openaicompatibleprovider.h"
+#include "coproducer/stdiomcpclient.h"
 #include "dialogs/coproducersettingsdialog.h"
 #include "qmltypes/qmlutilities.h"
 #include "qmltypes/qmlview.h"
@@ -33,6 +37,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QUndoCommand>
 #include <QUrl>
 
 namespace {
@@ -51,6 +56,33 @@ const int kMaxUiHistoryMessages = 50;
 
 // Rounds of tool calls allowed per prompt before the model must answer.
 const int kMaxToolRounds = 3;
+// Shotcut AI: editing a video takes many steps (look, cut, title, export...).
+const int kMaxEditRounds = 40;
+
+// What the chat adds to the instructions of the editing tools (AiTools::instructions()).
+const char *kEditInstructions
+    = "You are the chat panel inside Shotcut AI: the user sees the timeline and the viewer "
+      "next to this chat, and the tools below edit the open project directly. Use them to do "
+      "what the user asks instead of explaining how to do it by hand. Keep your messages "
+      "short; each change appears in the chat and in What the AI changed.";
+
+// The editing tools offered to models other than Claude, which have less room: the ones a
+// beginner's request needs.
+const QStringList kCoreEditTools{"get_state",
+                                 "get_timeline",
+                                 "get_playlist",
+                                 "add_to_playlist",
+                                 "append_clip",
+                                 "split_clip",
+                                 "remove_clip",
+                                 "trim_clip",
+                                 "set_fade",
+                                 "add_transition",
+                                 "add_title",
+                                 "set_volume",
+                                 "export_video",
+                                 "get_jobs",
+                                 "undo"};
 
 const auto kForumSearchToolName = QStringLiteral("shotcut_forum_search");
 const auto kDocumentationSearchToolName = QStringLiteral("shotcut_documentation_search");
@@ -101,7 +133,19 @@ CoproducerDock::CoproducerDock(quint16 mcpServerPort, QWidget *parent)
     : QDockWidget(tr("Coproducer"), parent)
     , m_thinkingTimer(new QTimer(this))
     , m_mcpClient(new Shotcut::Mcp::McpClient(mcpServerPort, this))
+    , m_editServer(QStringLiteral("shotcut-ai"),
+                   QStringLiteral("Shotcut AI"),
+                   QCoreApplication::applicationVersion(),
+                   AiTools::instructions())
+    , m_editTools(new AiTools(this))
 {
+    m_editTools->registerTools(m_editServer);
+    // Each change of the AI shows in the chat, like in What the AI changed.
+    connect(m_editTools, &AiTools::stepDone, this, [this](const QUndoCommand *command) {
+        if (command)
+            appendTranscript(TranscriptRole::Diagnostic,
+                             QStringLiteral("✓ %1").arg(command->text()));
+    });
     setObjectName("CoproducerDock");
     setWindowTitle(tr("Coproducer"));
     toggleViewAction()->setIcon(
@@ -146,18 +190,24 @@ void CoproducerDock::ensureProvider()
 {
     if (m_provider)
         return;
+    const auto provider = Settings.coproducerProvider();
+    if (provider == QStringLiteral("claude")) {
+        m_provider = new Coproducer::AnthropicProvider(Settings.coproducerClaudeApiKey(),
+                                                       Settings.coproducerClaudeModel(),
+                                                       this);
+    }
 #ifdef SHOTCUT_HAS_LLAMA_SERVER
-    if (Settings.coproducerProvider() == QStringLiteral("llama")) {
+    else if (provider == QStringLiteral("llama")) {
         m_provider = new Coproducer::LocalLlamaServerProvider(Settings.coproducerModelPath(), this);
-    } else {
+    }
 #endif
+    else {
         m_provider = new Coproducer::OpenAiCompatibleProvider(Settings.coproducerApiKey(),
                                                               Settings.coproducerModel(),
                                                               Settings.coproducerBaseUrl(),
                                                               this);
-#ifdef SHOTCUT_HAS_LLAMA_SERVER
     }
-#else
+#ifndef SHOTCUT_HAS_LLAMA_SERVER
     if (Settings.coproducerProvider() == QStringLiteral("llama"))
         Settings.setCoproducerProvider(QStringLiteral("openai"));
 #endif
@@ -204,6 +254,8 @@ void CoproducerDock::shutdown()
     disconnect(m_mcpClient, nullptr, this, nullptr);
     cancelRequest();
     unloadProvider();
+    if (m_analysis)
+        m_analysis->stop();
 }
 
 QVariantList CoproducerDock::transcript() const
@@ -310,6 +362,8 @@ void CoproducerDock::cancelRequest()
     m_toolPayload.clear();
     m_queuedToolCalls.clear();
     m_activeToolCall = Coproducer::ToolCall();
+    m_activeAnalysisCall = -1;
+    m_sendWhenAnalysisReady = false;
     m_mcpClient->cancelAll();
     m_initializeRequestId = 0;
     m_toolListRequestId = 0;
@@ -373,10 +427,14 @@ void CoproducerDock::sendPrompt()
         m_toolPayload = payload;
         m_toolPayload[0].content += QStringLiteral("\n\n")
                                     + QString::fromLatin1(kToolSearchInstructions);
+        // Shotcut AI: the same text every time, so that Claude can cache it.
+        m_toolPayload[0].content += QStringLiteral("\n\n") + QString::fromLatin1(kEditInstructions)
+                                    + QStringLiteral("\n\n") + AiTools::instructions();
         m_queuedToolCalls.clear();
         m_activeToolCall = Coproducer::ToolCall();
         m_toolRounds = 0;
         m_toolSearchActive = true;
+        ensureAnalysisServer();
         m_initializeRequestId = m_mcpClient->initialize();
         return;
     }
@@ -401,11 +459,10 @@ void CoproducerDock::onMcpRequestCompleted(quint64 requestId,
                                            tr("Unable to initialize the Shotcut MCP connection: %1")
                                                .arg(error));
             } else {
-                setBusy(false);
-                m_toolSearchActive = false;
-                appendTranscript(TranscriptRole::Error,
-                                 tr("Unable to initialize the Shotcut MCP connection: %1")
-                                     .arg(error));
+                // Shotcut AI: the editing tools do not need that server.
+                LOG_WARNING() << "Coproducer: the Shotcut MCP server is not available:" << error;
+                m_mcpTools.clear();
+                sendWithTools();
             }
             return;
         }
@@ -422,13 +479,8 @@ void CoproducerDock::onMcpRequestCompleted(quint64 requestId,
 
     if (requestId == m_toolListRequestId) {
         m_toolListRequestId = 0;
-        if (!error.isEmpty()) {
-            setBusy(false);
-            m_toolSearchActive = false;
-            appendTranscript(TranscriptRole::Error,
-                             tr("Unable to connect to the Shotcut MCP server: %1").arg(error));
-            return;
-        }
+        if (!error.isEmpty())
+            LOG_WARNING() << "Coproducer: the Shotcut MCP server is not available:" << error;
 
         const QJsonArray tools = response.value("result").toObject().value("tools").toArray();
         m_mcpTools.clear();
@@ -441,15 +493,7 @@ void CoproducerDock::onMcpRequestCompleted(quint64 requestId,
             if (!tool.name.isEmpty())
                 m_mcpTools.append(tool);
         }
-        if (m_mcpTools.isEmpty()) {
-            setBusy(false);
-            m_toolSearchActive = false;
-            appendTranscript(TranscriptRole::Error,
-                             tr("The Shotcut MCP server returned no available tools."));
-            return;
-        }
-        m_provider->setTools(m_mcpTools);
-        m_provider->sendMessage(m_toolPayload);
+        sendWithTools();
         return;
     }
 
@@ -551,13 +595,28 @@ void CoproducerDock::runNextToolCall()
 {
     if (m_queuedToolCalls.isEmpty()) {
         // Force an answer once the round limit is hit to avoid endless searching.
-        m_provider->setTools(m_mcpTools, m_toolRounds < kMaxToolRounds);
-        setStatusBase(tr("Found %1 result(s); thinking...").arg(m_lastSources.size()));
+        m_provider->setTools(m_chatTools, m_toolRounds < maxToolRounds());
+        if (m_lastSources.isEmpty())
+            setStatusBase(tr("Thinking..."));
+        else
+            setStatusBase(tr("Found %1 result(s); thinking...").arg(m_lastSources.size()));
         m_provider->sendMessage(m_toolPayload);
         return;
     }
 
     m_activeToolCall = m_queuedToolCalls.takeFirst();
+    if (isEditTool(m_activeToolCall.name)) {
+        // After the provider's signal returns: an edit may open a dialog.
+        QTimer::singleShot(0, this, &CoproducerDock::runEditTool);
+        return;
+    }
+    if (m_analysisNames.contains(m_activeToolCall.name) && m_analysis) {
+        setStatusBase(tr("Analyzing the media: %1...").arg(m_activeToolCall.name));
+        const auto arguments = QJsonDocument::fromJson(m_activeToolCall.arguments.toUtf8()).object();
+        m_activeAnalysisCall = m_analysis->callTool(m_analysisNames.value(m_activeToolCall.name),
+                                                    arguments);
+        return;
+    }
     const QJsonObject args = QJsonDocument::fromJson(m_activeToolCall.arguments.toUtf8()).object();
     if (m_activeToolCall.name == kForumSearchToolName
         || m_activeToolCall.name == kDocumentationSearchToolName) {
@@ -605,15 +664,159 @@ void CoproducerDock::onForumToolResults(const QList<Shotcut::Mcp::ForumSource> &
     finishToolCall(parts.join(QStringLiteral("\n\n")));
 }
 
-void CoproducerDock::finishToolCall(const QString &result)
+void CoproducerDock::finishToolCall(const QString &result, const QJsonArray &images, bool isError)
 {
     Coproducer::ChatMessage toolMessage;
     toolMessage.role = Coproducer::ChatMessage::Tool;
     toolMessage.toolCallId = m_activeToolCall.id;
     toolMessage.content = result;
+    toolMessage.images = images;
+    toolMessage.isError = isError;
     m_toolPayload.append(toolMessage);
     m_activeToolCall = Coproducer::ToolCall();
     runNextToolCall();
+}
+
+void CoproducerDock::ensureAnalysisServer()
+{
+    // Only Claude gets the analysis tools: they need room and a capable model.
+    if (Settings.coproducerProvider() != QStringLiteral("claude"))
+        return;
+    const auto script = AIAgentServer::analysisPath();
+    if (script.isEmpty())
+        return;
+    if (!m_analysis) {
+        m_analysis = new Coproducer::StdioMcpClient(this);
+        connect(m_analysis, &Coproducer::StdioMcpClient::ready, this, [this]() {
+            if (m_sendWhenAnalysisReady && m_busy && m_toolSearchActive)
+                sendWithTools();
+        });
+        connect(m_analysis, &Coproducer::StdioMcpClient::failed, this, [this](const QString &) {
+            if (m_sendWhenAnalysisReady && m_busy && m_toolSearchActive)
+                sendWithTools();
+        });
+        connect(m_analysis,
+                &Coproducer::StdioMcpClient::toolFinished,
+                this,
+                &CoproducerDock::onAnalysisToolFinished);
+    }
+    if (m_analysis->state() == Coproducer::StdioMcpClient::State::Off) {
+        setStatusBase(tr("Starting the media analysis..."));
+        m_analysis->start(AIAgentServer::pythonPath(), {script});
+    }
+}
+
+QList<Coproducer::ToolDefinition> CoproducerDock::analysisToolDefinitions() const
+{
+    QList<Coproducer::ToolDefinition> tools;
+    if (!m_analysis || m_analysis->state() != Coproducer::StdioMcpClient::State::Ready
+        || Settings.coproducerProvider() != QStringLiteral("claude"))
+        return tools;
+    for (auto tool : m_analysis->tools()) {
+        // get_jobs is also a tool of Shotcut AI.
+        if (isEditTool(tool.name))
+            tool.name = QStringLiteral("analysis_") + tool.name;
+        tools.append(tool);
+    }
+    return tools;
+}
+
+void CoproducerDock::sendWithTools()
+{
+    if (m_analysis && m_analysis->state() == Coproducer::StdioMcpClient::State::Starting) {
+        m_sendWhenAnalysisReady = true;
+        return;
+    }
+    m_sendWhenAnalysisReady = false;
+    const auto analysis = analysisToolDefinitions();
+    m_analysisNames.clear();
+    const auto serverTools = m_analysis ? m_analysis->tools() : QList<Coproducer::ToolDefinition>();
+    for (int i = 0; i < analysis.size(); ++i)
+        m_analysisNames.insert(analysis.at(i).name, serverTools.at(i).name);
+    m_chatTools = m_mcpTools + editToolDefinitions() + analysis;
+    setStatusBase(tr("Thinking..."));
+    m_provider->setTools(m_chatTools);
+    m_provider->sendMessage(m_toolPayload);
+}
+
+void CoproducerDock::onAnalysisToolFinished(int id, const QJsonObject &result, const QString &error)
+{
+    if (id != m_activeAnalysisCall || !m_busy || !m_toolSearchActive)
+        return;
+    m_activeAnalysisCall = -1;
+    if (!error.isEmpty()) {
+        finishToolCall(error, QJsonArray(), true);
+        return;
+    }
+    QStringList texts;
+    QJsonArray images;
+    for (const auto &value : result.value("content").toArray()) {
+        const auto block = value.toObject();
+        if (block.value("type").toString() == QLatin1String("text"))
+            texts << block.value("text").toString();
+        else if (block.value("type").toString() == QLatin1String("image"))
+            images.append(block);
+    }
+    finishToolCall(texts.join(QLatin1Char('\n')), images, result.value("isError").toBool());
+}
+
+bool CoproducerDock::isEditTool(const QString &name) const
+{
+    return m_editServer.tool(name) != nullptr;
+}
+
+QList<Coproducer::ToolDefinition> CoproducerDock::editToolDefinitions() const
+{
+    // Claude gets every tool; smaller models only the ones a beginner's request needs.
+    const bool all = Settings.coproducerProvider() == QStringLiteral("claude");
+    QList<Coproducer::ToolDefinition> tools;
+    for (const auto &name : m_editServer.toolNames()) {
+        if (!all && !kCoreEditTools.contains(name))
+            continue;
+        const auto tool = m_editServer.tool(name);
+        tools.append({tool->name, tool->description, tool->inputSchema});
+    }
+    return tools;
+}
+
+int CoproducerDock::maxToolRounds() const
+{
+    return m_chatTools.size() > m_mcpTools.size() ? kMaxEditRounds : kMaxToolRounds;
+}
+
+// Runs a tool of Shotcut AI in this process, like the AI agent server does for Claude
+// Desktop: one undo step per change.
+void CoproducerDock::runEditTool()
+{
+    if (!m_busy || !m_toolSearchActive || m_activeToolCall.name.isEmpty())
+        return;
+    const auto tool = m_editServer.tool(m_activeToolCall.name);
+    setStatusBase(tr("Editing: %1...")
+                      .arg(tool && !tool->title.isEmpty() ? tool->title : m_activeToolCall.name));
+    QJsonParseError parseError;
+    const auto document = QJsonDocument::fromJson(m_activeToolCall.arguments.toUtf8(), &parseError);
+    if (!m_activeToolCall.arguments.trimmed().isEmpty()
+        && (parseError.error != QJsonParseError::NoError || !document.isObject())) {
+        finishToolCall(QString::fromUtf8(
+                           QJsonDocument(QJsonObject{{"INVALID_JSON", m_activeToolCall.arguments}})
+                               .toJson(QJsonDocument::Compact)),
+                       QJsonArray(),
+                       true);
+        return;
+    }
+    const auto result = m_editServer.callTool(m_activeToolCall.name, document.object()).toJson();
+    if (!m_busy || !m_toolSearchActive)
+        return; // Canceled while the tool ran (for example while a dialog was open).
+    QStringList texts;
+    QJsonArray images;
+    for (const auto &value : result.value("content").toArray()) {
+        const auto block = value.toObject();
+        if (block.value("type").toString() == QLatin1String("text"))
+            texts << block.value("text").toString();
+        else if (block.value("type").toString() == QLatin1String("image"))
+            images.append(block);
+    }
+    finishToolCall(texts.join(QStringLiteral("\n")), images, result.value("isError").toBool());
 }
 
 void CoproducerDock::onResponseStarted()

@@ -25100,6 +25100,10 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
         <source>%1m%2s</source>
         <translation>%1 min %2 s</translation>
     </message>
+    <message>
+        <source>Editing: %1...</source>
+        <translation>Editando: %1...</translation>
+    </message>
 </context>
 <context>
     <name>CoproducerSettingsDialog</name>
@@ -25265,6 +25269,22 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
         <source>The base URL must use https, or http for localhost only.</source>
         <translation>La URL base debe usar https, o http solo para localhost.</translation>
     </message>
+    <message>
+        <source>Claude (Anthropic)</source>
+        <translation>Claude (Anthropic)</translation>
+    </message>
+    <message>
+        <source>Claude edits the open project with the tools of Shotcut AI: each change is one undo step. Get a key at &lt;a href=&quot;https://console.anthropic.com/settings/keys&quot;&gt;console.anthropic.com&lt;/a&gt;; using it is paid by the token. On Windows the key is kept encrypted for your user.</source>
+        <translation>Claude edita el proyecto abierto con las herramientas de Shotcut AI: cada cambio es un paso que se puede deshacer. Consigue una clave en &lt;a href=&quot;https://console.anthropic.com/settings/keys&quot;&gt;console.anthropic.com&lt;/a&gt;; su uso se paga por tokens. En Windows la clave se guarda cifrada para tu usuario.</translation>
+    </message>
+    <message>
+        <source>Paste your Claude API key first.</source>
+        <translation>Primero pega tu clave de la API de Claude.</translation>
+    </message>
+    <message>
+        <source>Asking Claude...</source>
+        <translation>Preguntando a Claude...</translation>
+    </message>
 </context>
 <context>
     <name>PlayerPeakMeterWidget</name>
@@ -25300,8 +25320,8 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
         <translation>Escribe palabras clave en inglés para buscar en la guía de usuario (en inglés)...</translation>
     </message>
     <message>
-        <source>Ask about Shotcut features and workflows. AI answers may be inaccurate.</source>
-        <translation>Pregunta sobre funciones y formas de trabajar de Shotcut. Las respuestas de la IA pueden contener errores.</translation>
+        <source>Ask the AI to edit your video, for example: remove the pauses and export. Every change can be undone. AI answers may be inaccurate.</source>
+        <translation>Pide a la IA que edite tu vídeo, por ejemplo: quita las pausas y exporta. Cada cambio se puede deshacer. Las respuestas de la IA pueden contener errores.</translation>
     </message>
 </context>
 <context>
@@ -25381,6 +25401,57 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
     <message>
         <source>High-quality Qwen model; needs a capable machine (27B parameters)</source>
         <translation>Modelo Qwen de alta calidad; necesita un equipo potente (27B parámetros)</translation>
+    </message>
+</context>
+<context>
+    <name>Coproducer::AnthropicProvider</name>
+    <message>
+        <source>No Claude API key is configured. Open the settings of this panel (the gear button) and paste your key from console.anthropic.com.</source>
+        <translation>No hay ninguna clave de la API de Claude. Abre los ajustes de este panel (el botón del engranaje) y pega tu clave de console.anthropic.com.</translation>
+    </message>
+    <message>
+        <source>The Claude API key is not valid. Check it in the settings of this panel.</source>
+        <translation>La clave de la API de Claude no es válida. Revísala en los ajustes de este panel.</translation>
+    </message>
+    <message>
+        <source>This Claude API key cannot use %1.</source>
+        <translation>Esta clave de la API de Claude no puede usar %1.</translation>
+    </message>
+    <message>
+        <source>The model %1 was not found. Choose another one in the settings of this panel.</source>
+        <translation>No se encontró el modelo %1. Elige otro en los ajustes de este panel.</translation>
+    </message>
+    <message>
+        <source>Too many requests to Claude, or no credit left. Wait a minute and try again.</source>
+        <translation>Demasiadas peticiones a Claude, o no queda saldo. Espera un minuto y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+        <source>Claude is busy right now. Try again in a moment.</source>
+        <translation>Claude está ocupado ahora mismo. Vuelve a intentarlo en un momento.</translation>
+    </message>
+    <message>
+        <source>Claude could not answer.</source>
+        <translation>Claude no pudo responder.</translation>
+    </message>
+    <message>
+        <source>Claude did not answer in time. Check the Internet connection and try again.</source>
+        <translation>Claude no respondió a tiempo. Revisa la conexión a Internet y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+        <source>Claude stopped with an error: %1</source>
+        <translation>Claude se detuvo con un error: %1</translation>
+    </message>
+    <message>
+        <source>Claude declined this request.</source>
+        <translation>Claude rechazó esta petición.</translation>
+    </message>
+    <message>
+        <source>Claude&apos;s answer was too long and was cut off. Ask for a smaller step.</source>
+        <translation>La respuesta de Claude era demasiado larga y se cortó. Pide un paso más pequeño.</translation>
+    </message>
+    <message>
+        <source>Claude returned an empty answer.</source>
+        <translation>Claude devolvió una respuesta vacía.</translation>
     </message>
 </context>
 </TS>

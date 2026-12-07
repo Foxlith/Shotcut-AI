@@ -17,6 +17,7 @@
 
 #include "coproducersettingsdialog.h"
 
+#include "coproducer/anthropicprovider.h"
 #include "coproducer/localllamaserverprovider.h"
 #include "dialogs/filedownloaddialog.h"
 #include "qmltypes/qmlapplication.h"
@@ -115,6 +116,8 @@ CoproducerSettingsDialog::CoproducerSettingsDialog(QWidget *parent)
 {
     setWindowTitle(tr("Coproducer Settings"));
 
+    // Shotcut AI: Claude edits the video with the tools of the app.
+    m_providerCombo->addItem(tr("Claude (Anthropic)"), QStringLiteral("claude"));
     m_providerCombo->addItem(tr("OpenAI API"), QStringLiteral("openai"));
 #ifdef SHOTCUT_HAS_LLAMA_SERVER
     m_providerCombo->addItem(tr("Local model"), QStringLiteral("llama"));
@@ -143,6 +146,11 @@ CoproducerSettingsDialog::CoproducerSettingsDialog(QWidget *parent)
     m_modelEdit->setCurrentText(Settings.coproducerModel());
     m_modelEdit->lineEdit()->setPlaceholderText(tr("e.g. gpt-4o-mini"));
     m_apiKeyEdit->setText(Settings.coproducerApiKey());
+    m_models.insert(QStringLiteral("openai"), Settings.coproducerModel());
+    m_keys.insert(QStringLiteral("openai"), Settings.coproducerApiKey());
+    m_models.insert(QStringLiteral("claude"), Settings.coproducerClaudeModel());
+    m_keys.insert(QStringLiteral("claude"), Settings.coproducerClaudeApiKey());
+    m_shownProvider = QStringLiteral("openai");
 
     // Re-fetch the model list using whatever base URL/key are currently
     // entered (not just what was saved before this dialog was opened),
@@ -242,6 +250,15 @@ CoproducerSettingsDialog::CoproducerSettingsDialog(QWidget *parent)
                                "in your Shotcut settings.");
     m_apiKeyLabel->setToolTip(apiKeyNote);
     m_apiKeyEdit->setToolTip(apiKeyNote);
+    m_claudeNote = new QLabel(
+        tr("Claude edits the open project with the tools of Shotcut AI: each change is one undo "
+           "step. Get a key at <a href=\"https://console.anthropic.com/settings/keys\">"
+           "console.anthropic.com</a>; using it is paid by the token. On Windows the key is "
+           "kept encrypted for your user."),
+        this);
+    m_claudeNote->setWordWrap(true);
+    m_claudeNote->setOpenExternalLinks(true);
+    form->addRow(QString(), m_claudeNote);
 
     auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_buttonBox = buttons;
@@ -273,6 +290,7 @@ CoproducerSettingsDialog::CoproducerSettingsDialog(QWidget *parent)
     m_apiKeyEdit->setVisible(true);
     m_openAiRefreshButton->setVisible(true);
     m_localConfigWidget->setVisible(true);
+    m_claudeNote->setVisible(true);
     layout->activate();
     adjustSize();
     const auto maxSize = size();
@@ -288,15 +306,46 @@ void CoproducerSettingsDialog::onProviderChanged(int index)
     if (!m_modelLabel || !m_apiKeyLabel)
         return;
 
-    const bool local = m_providerCombo->itemData(index).toString() == QStringLiteral("llama");
+    const auto provider = m_providerCombo->itemData(index).toString();
+    const bool local = provider == QStringLiteral("llama");
+    const bool claude = provider == QStringLiteral("claude");
+    swapProviderFields(provider);
     m_modelLabel->setVisible(!local);
     m_apiKeyLabel->setVisible(!local);
-    m_baseUrlLabel->setVisible(!local);
+    m_baseUrlLabel->setVisible(!local && !claude);
     m_modelEdit->setVisible(!local);
-    m_baseUrlEdit->setVisible(!local);
+    m_baseUrlEdit->setVisible(!local && !claude);
     m_apiKeyEdit->setVisible(!local);
-    m_openAiRefreshButton->setVisible(!local);
+    m_openAiRefreshButton->setVisible(!local && !claude);
     m_localConfigWidget->setVisible(local);
+    if (m_claudeNote)
+        m_claudeNote->setVisible(claude);
+}
+
+void CoproducerSettingsDialog::swapProviderFields(const QString &next)
+{
+    if (next == QStringLiteral("llama") || next == m_shownProvider)
+        return;
+    m_models.insert(m_shownProvider, currentModelId());
+    m_keys.insert(m_shownProvider, m_apiKeyEdit->text().trimmed());
+    m_shownProvider = next;
+    m_modelEdit->clear();
+    if (next == QStringLiteral("claude")) {
+        for (const auto &model : {Coproducer::AnthropicProvider::defaultModel(),
+                                  QStringLiteral("claude-sonnet-5-5"),
+                                  QStringLiteral("claude-haiku-5-5")})
+            m_modelEdit->addItem(model, model);
+        m_modelEdit->lineEdit()->setPlaceholderText(Coproducer::AnthropicProvider::defaultModel());
+        m_apiKeyEdit->setPlaceholderText(QStringLiteral("sk-ant-..."));
+    } else {
+        m_modelEdit->lineEdit()->setPlaceholderText(tr("e.g. gpt-4o-mini"));
+        m_apiKeyEdit->setPlaceholderText(tr("sk-..."));
+    }
+    const auto model = m_models.value(next);
+    if (!model.isEmpty() && m_modelEdit->findText(model) < 0)
+        m_modelEdit->addItem(model, model);
+    m_modelEdit->setCurrentText(model);
+    m_apiKeyEdit->setText(m_keys.value(next));
 }
 
 void CoproducerSettingsDialog::onModelRowClicked(const QModelIndex &index)
@@ -387,6 +436,8 @@ void CoproducerSettingsDialog::onRefreshOpenAiModelsClicked()
 // with obviously-incomplete input or repeat an identical prior request.
 void CoproducerSettingsDialog::maybeAutoRefreshOpenAiModels()
 {
+    if (m_providerCombo->currentData().toString() != QStringLiteral("openai"))
+        return;
     const auto apiKey = m_apiKeyEdit->text().trimmed();
     const auto baseUrl = currentBaseUrl();
     // Wait until an in-progress refresh or test finishes without recording
@@ -513,6 +564,8 @@ void CoproducerSettingsDialog::onTestClicked()
         return;
     if (m_providerCombo->currentData().toString() == QStringLiteral("llama"))
         testLocalModel();
+    else if (m_providerCombo->currentData().toString() == QStringLiteral("claude"))
+        testClaude();
     else
         testOpenAi();
 }
@@ -605,7 +658,24 @@ void CoproducerSettingsDialog::testLocalModel()
     }
     setBusy(true);
     m_testStatusLabel->setText(tr("Starting the local model..."));
-    m_testProvider = new Coproducer::LocalLlamaServerProvider(path, this);
+    runProviderTest(new Coproducer::LocalLlamaServerProvider(path, this));
+}
+
+void CoproducerSettingsDialog::testClaude()
+{
+    const auto key = m_apiKeyEdit->text().trimmed();
+    if (key.isEmpty()) {
+        QMessageBox::warning(this, tr("Test"), tr("Paste your Claude API key first."));
+        return;
+    }
+    setBusy(true);
+    m_testStatusLabel->setText(tr("Asking Claude..."));
+    runProviderTest(new Coproducer::AnthropicProvider(key, currentModelId(), this));
+}
+
+void CoproducerSettingsDialog::runProviderTest(Coproducer::ChatProvider *provider)
+{
+    m_testProvider = provider;
     connect(m_testProvider,
             &Coproducer::ChatProvider::statusMessage,
             m_testStatusLabel,
@@ -652,7 +722,9 @@ void CoproducerSettingsDialog::finishLocalTest()
 
 void CoproducerSettingsDialog::refreshOpenAiModels(bool silent)
 {
-    if (m_activeReply || m_testProvider)
+    // The key field holds the Claude key while Claude is shown: never send it elsewhere.
+    if (m_activeReply || m_testProvider
+        || m_providerCombo->currentData().toString() != QStringLiteral("openai"))
         return;
     const auto apiKey = m_apiKeyEdit->text().trimmed();
     if (apiKey.isEmpty()) {
@@ -844,17 +916,28 @@ QString CoproducerSettingsDialog::currentBaseUrl() const
 
 void CoproducerSettingsDialog::onAccepted()
 {
-    const bool local = m_providerCombo->currentData().toString() == QStringLiteral("llama");
-    if (!local && !Util::isAllowedApiBaseUrl(currentBaseUrl())) {
+    const auto provider = m_providerCombo->currentData().toString();
+    // The fields show the last provider with a key (Claude or OpenAI); the other one's
+    // values wait in m_models and m_keys.
+    m_models.insert(m_shownProvider, currentModelId());
+    m_keys.insert(m_shownProvider, m_apiKeyEdit->text().trimmed());
+    const bool local = provider == QStringLiteral("llama");
+    const bool claude = provider == QStringLiteral("claude");
+    if (!local && !claude && !Util::isAllowedApiBaseUrl(currentBaseUrl())) {
         QMessageBox::warning(this,
                              tr("Coproducer Settings"),
                              tr("The base URL must use https, or http for localhost only."));
         return;
     }
 
-    Settings.setCoproducerProvider(m_providerCombo->currentData().toString());
-    Settings.setCoproducerBaseUrl(currentBaseUrl());
-    Settings.setCoproducerModel(currentModelId());
-    Settings.setCoproducerApiKey(m_apiKeyEdit->text().trimmed());
+    Settings.setCoproducerProvider(provider);
+    if (Util::isAllowedApiBaseUrl(currentBaseUrl()))
+        Settings.setCoproducerBaseUrl(currentBaseUrl());
+    Settings.setCoproducerModel(m_models.value(QStringLiteral("openai")));
+    Settings.setCoproducerApiKey(m_keys.value(QStringLiteral("openai")));
+    const auto claudeModel = m_models.value(QStringLiteral("claude"));
+    Settings.setCoproducerClaudeModel(
+        claudeModel.isEmpty() ? Coproducer::AnthropicProvider::defaultModel() : claudeModel);
+    Settings.setCoproducerClaudeApiKey(m_keys.value(QStringLiteral("claude")));
     accept();
 }

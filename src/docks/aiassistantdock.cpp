@@ -288,6 +288,17 @@ void AiAssistantDock::setServer(AIAgentServer *server)
     updateStatus();
 }
 
+void AiAssistantDock::watchTools(AiTools *tools)
+{
+    if (!tools)
+        return;
+    // Not onStepDone(): a step of the chat does not mean that a client is connected.
+    connect(tools, &AiTools::stepDone, this, [this](const QUndoCommand *command) {
+        m_stepTimes.insert(command, QDateTime::currentDateTime());
+        updateSteps();
+    });
+}
+
 AiAssistantDock::State AiAssistantDock::state() const
 {
     if (!m_server)

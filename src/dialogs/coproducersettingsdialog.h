@@ -19,6 +19,7 @@
 #define COPRODUCERSETTINGSDIALOG_H
 
 #include <QDialog>
+#include <QHash>
 
 #include "models/extensionmodel.h"
 
@@ -34,7 +35,7 @@ class QTreeView;
 class QWidget;
 
 namespace Coproducer {
-class LocalLlamaServerProvider;
+class ChatProvider;
 }
 
 class CoproducerSettingsDialog : public QDialog
@@ -66,7 +67,12 @@ private:
     void maybeAutoRefreshOpenAiModels();
     void testOpenAi();
     void testLocalModel();
+    void testClaude();
+    /// Sends "Reply with only the word OK." through \a provider and shows the result.
+    void runProviderTest(Coproducer::ChatProvider *provider);
     void finishLocalTest();
+    /// Keeps what was typed for the provider being left and shows the next one's.
+    void swapProviderFields(const QString &next);
     void setBusy(bool busy);
     QString networkErrorMessage(QNetworkReply *reply, const QByteArray &body) const;
     void showErrorMessage(const QString &title, const QString &text);
@@ -92,8 +98,13 @@ private:
     QNetworkAccessManager *m_network;
     QNetworkReply *m_activeReply = nullptr;
     bool m_activeCanceled = false;
-    Coproducer::LocalLlamaServerProvider *m_testProvider = nullptr;
+    Coproducer::ChatProvider *m_testProvider = nullptr;
     QString m_lastAutoRefreshKey;
+    // The model and key of each provider, while the dialog shows another one.
+    QString m_shownProvider;
+    QHash<QString, QString> m_models;
+    QHash<QString, QString> m_keys;
+    QLabel *m_claudeNote = nullptr;
 };
 
 #endif // COPRODUCERSETTINGSDIALOG_H

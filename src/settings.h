@@ -479,6 +479,12 @@ public:
     void setCoproducerApiKey(const QString &key);
     QString coproducerMode() const;
     void setCoproducerMode(const QString &mode);
+    /// The Claude API key of the chat panel. On Windows it is kept encrypted for the user
+    /// (DPAPI); elsewhere ANTHROPIC_API_KEY is used when none is saved.
+    QString coproducerClaudeApiKey() const;
+    void setCoproducerClaudeApiKey(const QString &key);
+    QString coproducerClaudeModel() const;
+    void setCoproducerClaudeModel(const QString &model);
 
     // Files
     QString filesViewMode() const;

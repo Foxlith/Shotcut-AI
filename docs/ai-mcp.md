@@ -203,6 +203,23 @@ En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo
 - «Pon un fundido de entrada de 1 segundo al primer clip y enséñame cómo queda en el segundo 0.5.»
 - «Añade el filtro de brillo al clip de A1… perdón, al de V1, y súbelo a 1.3.»
 
+## Chat dentro de la app (Etapa 5)
+
+El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, sin Claude Desktop ni ningún otro programa:
+
+- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **43 herramientas** de Shotcut AI y las 4 del servidor oficial.
+  - Las herramientas se ejecutan **dentro de la app** con el mismo código que el servidor MCP (no hace falta que el servidor esté activado).
+  - Cada cambio es un paso «IA: …» que aparece en el chat y en *Lo que cambió la IA*.
+- **Análisis de medios:** con Claude, el panel arranca también `shotcut-analysis` (silencios, transcripción, escenas, sonoridad…) y le da sus 11 herramientas (`get_jobs` se llama allí `analysis_get_jobs`), así que *«quita los silencios»* funciona sin otro programa.
+- **Caché de prompts:** un punto de caché tras las herramientas y las instrucciones, que no cambian, y la caché automática para la conversación, que crece en el bucle de herramientas.
+- **Razonamiento:** en el bucle, los bloques de razonamiento vuelven a la API tal cual, con su firma.
+- **Entradas de herramientas en *streaming*:** el JSON se comprueba de forma estricta y una entrada rota vuelve a Claude como error, sin ejecutarse. Si la respuesta se corta (`max_tokens`) o Claude la rechaza (`refusal`), no se ejecuta nada.
+- **Clave:** la clave se guarda en los ajustes del panel; en Windows va cifrada con DPAPI para el usuario. Si no hay ninguna, se usa `ANTHROPIC_API_KEY`.
+- **Modelo local (llama.cpp) u OpenAI compatible:** reciben 15 herramientas básicas (ver, añadir, cortar, recortar, fundidos, transiciones, títulos, volumen, exportar y deshacer), porque tienen menos contexto.
+- **Pruebas:**
+  - `tests/test_anthropic_provider.cpp` comprueba la petición y la lectura de un *stream* grabado;
+  - para probar la app sin clave, `SHOTCUT_AI_CLAUDE_URL` apunta el proveedor a un servidor simulado (solo `http://127.0.0.1` o `localhost`).
+
 ## Dos servidores MCP: el de Shotcut AI y el del Shotcut oficial
 
 Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene dos servidores MCP, y no se estorban:

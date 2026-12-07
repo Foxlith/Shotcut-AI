@@ -15,7 +15,16 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <QString>
 #include <QWindow>
+
+namespace WindowsTools {
+/// Encrypts a secret (an API key) for the Windows user with DPAPI: base64 with the prefix
+/// "dpapi:". Another user or computer cannot read it back.
+QString protectSecret(const QString &secret);
+/// The secret again; a value without the prefix is returned as it is.
+QString unprotectSecret(const QString &stored);
+} // namespace WindowsTools
 
 class WindowsTaskbarButton
 {

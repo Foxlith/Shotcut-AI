@@ -17,6 +17,10 @@
 
 #include "windowstools.h"
 
+// windows.h first: dpapi.h needs its types.
+#include <windows.h>
+
+#include <dpapi.h>
 #include <shobjidl.h>
 
 WindowsTaskbarButton::WindowsTaskbarButton() {}
@@ -107,4 +111,37 @@ void WindowsTaskbarButton::finishProgress(bool isSuccess, bool stopped)
         tb->SetProgressValue(hwnd, 100, 100);
         tb->SetProgressState(hwnd, TBPF_ERROR);
     }
+}
+
+static const auto kProtectedPrefix = QStringLiteral("dpapi:");
+
+/// Encrypts a secret for the Windows user (DPAPI), as base64 with a prefix.
+QString WindowsTools::protectSecret(const QString &secret)
+{
+    if (secret.isEmpty())
+        return secret;
+    auto bytes = secret.toUtf8();
+    DATA_BLOB in{DWORD(bytes.size()), reinterpret_cast<BYTE *>(bytes.data())};
+    DATA_BLOB out{0, nullptr};
+    if (!CryptProtectData(
+            &in, L"Shotcut AI", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+        return secret;
+    const auto encrypted = QByteArray(reinterpret_cast<const char *>(out.pbData), int(out.cbData));
+    LocalFree(out.pbData);
+    return kProtectedPrefix + QString::fromLatin1(encrypted.toBase64());
+}
+
+QString WindowsTools::unprotectSecret(const QString &stored)
+{
+    if (!stored.startsWith(kProtectedPrefix))
+        return stored;
+    auto bytes = QByteArray::fromBase64(stored.mid(kProtectedPrefix.size()).toLatin1());
+    DATA_BLOB in{DWORD(bytes.size()), reinterpret_cast<BYTE *>(bytes.data())};
+    DATA_BLOB out{0, nullptr};
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+        return QString();
+    const auto secret = QString::fromUtf8(reinterpret_cast<const char *>(out.pbData),
+                                          int(out.cbData));
+    LocalFree(out.pbData);
+    return secret;
 }

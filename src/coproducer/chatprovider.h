@@ -18,6 +18,7 @@
 #ifndef CHATPROVIDER_H
 #define CHATPROVIDER_H
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -50,6 +51,11 @@ struct ChatMessage
     QString content;
     QList<ToolCall> toolCalls; // Assistant messages that requested tools
     QString toolCallId;        // Tool messages: the call this result answers
+    // Tool messages: MCP image blocks ({"type": "image", "data", "mimeType"}) that came with
+    // the result, such as a frame of the video. Providers that cannot send them ignore them.
+    QJsonArray images;
+    // Tool messages: the tool failed.
+    bool isError = false;
 };
 
 // Token accounting for a single request, when the provider reports it.

@@ -33,6 +33,9 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <qdesktopservices.h>
+#ifdef Q_OS_WIN
+#include "windowstools.h"
+#endif
 
 static const QString APP_DATA_DIR_KEY("appdatadir");
 static const QString SHOTCUT_INI_FILENAME("/shotcut.ini");
@@ -2267,7 +2270,8 @@ int ShotcutSettings::notesZoom() const
 
 QString ShotcutSettings::coproducerProvider() const
 {
-    return settings.value("coproducer/provider", "openai").toString();
+    // Shotcut AI: the chat panel edits with Claude unless the user picks another provider.
+    return settings.value("coproducer/provider", "claude").toString();
 }
 
 void ShotcutSettings::setCoproducerProvider(const QString &provider)
@@ -2313,6 +2317,56 @@ QString ShotcutSettings::coproducerApiKey() const
 void ShotcutSettings::setCoproducerApiKey(const QString &key)
 {
     settings.setValue("coproducer/apiKey", key);
+}
+
+namespace {
+
+#ifdef Q_OS_WIN
+QString protectSecret(const QString &secret)
+{
+    return WindowsTools::protectSecret(secret);
+}
+
+QString unprotectSecret(const QString &stored)
+{
+    return WindowsTools::unprotectSecret(stored);
+}
+#else
+QString protectSecret(const QString &secret)
+{
+    return secret;
+}
+
+QString unprotectSecret(const QString &stored)
+{
+    return stored;
+}
+#endif
+
+} // namespace
+
+QString ShotcutSettings::coproducerClaudeApiKey() const
+{
+    const auto key = unprotectSecret(settings.value("coproducer/claudeApiKey").toString());
+    return key.isEmpty() ? qEnvironmentVariable("ANTHROPIC_API_KEY") : key;
+}
+
+void ShotcutSettings::setCoproducerClaudeApiKey(const QString &key)
+{
+    if (key.trimmed().isEmpty())
+        settings.remove("coproducer/claudeApiKey");
+    else
+        settings.setValue("coproducer/claudeApiKey", protectSecret(key.trimmed()));
+}
+
+QString ShotcutSettings::coproducerClaudeModel() const
+{
+    return settings.value("coproducer/claudeModel", "claude-opus-5-5").toString();
+}
+
+void ShotcutSettings::setCoproducerClaudeModel(const QString &model)
+{
+    settings.setValue("coproducer/claudeModel", model);
 }
 
 QString ShotcutSettings::coproducerMode() const

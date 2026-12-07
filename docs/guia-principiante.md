@@ -86,11 +86,22 @@ Si usas la versión portable (el zip), el botón abre la página de descarga.
 
 Para que no lo compruebe solo, desmarca *Ajustes > Buscar actualizaciones al iniciar*.
 
+## 7. Sin Claude Desktop: el chat de Shotcut AI
+
+También puedes pedirle el vídeo a la IA sin instalar nada más, desde el panel **Coproducer** (*Ver > Coproducer*, o `Ctrl+Mayús+7`):
+
+1. Pulsa el engranaje del panel, elige **Claude (Anthropic)** y pega tu clave de [console.anthropic.com](https://console.anthropic.com/settings/keys). Claude se paga por uso. En Windows, la clave se guarda cifrada para tu usuario.
+2. Escribe lo que quieres, por ejemplo: *«quita los silencios y exporta»*.
+3. Cada cambio aparece en el chat («✓ IA: …») y en *Lo que cambió la IA*, y se deshace con `Ctrl+Z`.
+
+Si no quieres pagar ni conectarte, elige **Modelo local**: descarga un modelo desde el mismo diálogo y funciona sin Internet. Es más limitado: tiene las 15 herramientas básicas en lugar de las 43.
+
 ## Problemas comunes
 
 - **Claude no ve Shotcut AI:** Shotcut AI tiene que estar abierto con el punto en amarillo o verde. Cierra Claude Desktop del todo y vuelve a abrirlo.
 - **El punto está en gris:** pulsa **Activar** en el panel Asistente IA.
 - **El punto está en rojo:** otro programa usa el puerto de Shotcut AI. Cierra otras ventanas de Shotcut AI y vuelve a abrirlo.
+- **El chat dice que no hay clave o que no es válida:** abre el engranaje del panel Coproducer y pega la clave otra vez.
 - **«No se encontró el archivo»:** guarda tus vídeos en Documentos, Vídeos o el Escritorio, no en carpetas de otras aplicaciones.
 
 Más detalles técnicos en [ai-mcp.md](ai-mcp.md) y [ai-analysis.md](ai-analysis.md).

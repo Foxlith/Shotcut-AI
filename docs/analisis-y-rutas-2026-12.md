@@ -266,10 +266,11 @@ La primera release se publicará al fusionar este trabajo en `master`. Desde esa
 
 ### Etapa 5 — Chat dentro de la app (M–L), ruta C
 
-- [ ] **5.1** Decidir el proveedor (ver §6, decisión 2).
-- [ ] **5.2** Proveedor de Claude en el panel de chat (*Coproducer* fusionado o panel propio): bucle de herramientas con las 33 de la app y las de análisis, caché de prompts, clave guardada de forma segura y cada paso en *Lo que cambió la IA*.
-- [ ] **5.3** Modo local con `llama.cpp` para quien no quiera pagar ni conectarse.
+- [x] **5.1** Decidir el proveedor (ver §6, decisión 2).
+- [x] **5.2** Proveedor de Claude en el panel de chat (*Coproducer* fusionado o panel propio): bucle de herramientas con las 33 de la app y las de análisis, caché de prompts, clave guardada de forma segura y cada paso en *Lo que cambió la IA*.
+- [x] **5.3** Modo local con `llama.cpp` para quien no quiera pagar ni conectarse.
 - *Acepta si:* una persona sin Claude Desktop pide en el chat *«quita los silencios y exporta»* y obtiene el vídeo, con cada paso deshacible.
+- **Hecho (dic. 2026):** decisión 2 = los dos, Claude por defecto. El panel *Coproducer* tiene el proveedor Claude (API de Mensajes, *streaming*, caché de prompts, clave cifrada en Windows) con las 43 herramientas de edición ejecutadas en la app, y el modelo local o OpenAI compatible con 15 básicas. Probado en la app real con una API simulada: «quita los silencios y exporta» → `get_state`, `apply_edit_plan` con exportación, borrador MP4 de 7 s y un solo *deshacer*. Falta la prueba con una clave real (Fox).
 
 ### Etapa 6 — Revisión, estilos y calidad (L), Entregas 4–6
 

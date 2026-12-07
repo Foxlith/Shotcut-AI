@@ -1271,6 +1271,8 @@ void MainWindow::setupAndConnectDocks()
     addDockWidget(Qt::RightDockWidgetArea, m_historyDock);
     // The AI Assistant (Phase 10): status of the AI, requests to copy and its steps.
     m_aiAssistantDock = new AiAssistantDock(m_undoStack, this);
+    // The chat panel edits with the same tools: its steps are listed too.
+    m_aiAssistantDock->watchTools(m_coproducerDock->editTools());
     m_aiAssistantDock->hide();
     ui->menuView->addAction(m_aiAssistantDock->toggleViewAction());
 

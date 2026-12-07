@@ -44,6 +44,19 @@ target_include_directories(test_edit_plan PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_edit_plan PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME edit_plan COMMAND test_edit_plan)
 
+add_executable(test_anthropic_provider
+  test_anthropic_provider.cpp
+  ${CMAKE_SOURCE_DIR}/src/coproducer/anthropicprovider.cpp
+  ${CMAKE_SOURCE_DIR}/src/coproducer/anthropicprovider.h
+  ${CMAKE_SOURCE_DIR}/src/coproducer/chatprovider.h
+)
+target_include_directories(test_anthropic_provider PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/CuteLogger/include
+)
+target_link_libraries(test_anthropic_provider PRIVATE Qt6::Core Qt6::Network Qt6::Test CuteLogger)
+add_test(NAME anthropic_provider COMMAND test_anthropic_provider)
+
 add_executable(test_dataqueue
   test_dataqueue.cpp
 )

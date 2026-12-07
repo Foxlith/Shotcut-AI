@@ -18,17 +18,23 @@
 #ifndef COPRODUCERDOCK_H
 #define COPRODUCERDOCK_H
 
+#include "ai/mcpprotocol.h"
 #include "coproducer/chatprovider.h"
 #include "mcp/forumsearch.h"
 #include "mcp/mcpclient.h"
 
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QList>
 #include <QQmlContext>
 #include <QQuickWidget>
 
+class AiTools;
 class QTimer;
+namespace Coproducer {
+class StdioMcpClient;
+}
 
 class CoproducerDock : public QDockWidget
 {
@@ -58,6 +64,9 @@ public:
     void setMode(int value);
     Q_INVOKABLE void selectMode(int value);
     void shutdown();
+    /// The editing tools of the chat (the same as the AI agent server's), whose steps the
+    /// AI Assistant panel lists.
+    AiTools *editTools() const { return m_editTools; }
 
 public slots:
     void submitPrompt();
@@ -93,7 +102,18 @@ private:
     void sendPrompt();
     void cancelRequest();
     void runNextToolCall();
-    void finishToolCall(const QString &result);
+    void runEditTool();
+    void finishToolCall(const QString &result,
+                        const QJsonArray &images = QJsonArray(),
+                        bool isError = false);
+    bool isEditTool(const QString &name) const;
+    /// Sends m_toolPayload with every tool, once the analysis server has its tools.
+    void sendWithTools();
+    void ensureAnalysisServer();
+    QList<Coproducer::ToolDefinition> analysisToolDefinitions() const;
+    void onAnalysisToolFinished(int id, const QJsonObject &result, const QString &error);
+    QList<Coproducer::ToolDefinition> editToolDefinitions() const;
+    int maxToolRounds() const;
     void onForumToolResults(const QList<Shotcut::Mcp::ForumSource> &sources, const QString &error);
     void onUserGuideMcpResults(const QJsonObject &structuredContent);
     void showUserGuideSearchResults(const QList<Shotcut::Mcp::ForumSource> &sources,
@@ -120,6 +140,17 @@ private:
     Coproducer::ChatProvider *m_provider = nullptr;
     Shotcut::Mcp::McpClient *m_mcpClient = nullptr;
     QList<Coproducer::ToolDefinition> m_mcpTools;
+    // Shotcut AI: the tools that edit the project, run in this process (the AI agent server
+    // does not need to be on), and all the tools offered to the model.
+    Mcp::Server m_editServer;
+    AiTools *m_editTools = nullptr;
+    QList<Coproducer::ToolDefinition> m_chatTools;
+    // The media analysis tools of shotcut-analysis (silences, transcription, scenes...):
+    // their name in the chat -> their name in that server.
+    Coproducer::StdioMcpClient *m_analysis = nullptr;
+    QHash<QString, QString> m_analysisNames;
+    bool m_sendWhenAnalysisReady = false;
+    int m_activeAnalysisCall = -1;
     quint64 m_initializeRequestId = 0;
     quint64 m_toolListRequestId = 0;
     quint64 m_activeMcpRequestId = 0;

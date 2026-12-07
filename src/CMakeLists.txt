@@ -13,9 +13,11 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   commands/timelinecommands.cpp commands/timelinecommands.h
   commands/undohelper.cpp commands/undohelper.h
   controllers/addonmetadataparser.cpp controllers/addonmetadataparser.h
+  coproducer/anthropicprovider.cpp coproducer/anthropicprovider.h
   coproducer/chatprovider.h
   coproducer/localllamaserverprovider.cpp coproducer/localllamaserverprovider.h
   coproducer/openaicompatibleprovider.cpp coproducer/openaicompatibleprovider.h
+  coproducer/stdiomcpclient.cpp coproducer/stdiomcpclient.h
   mcp/forumsearch.cpp mcp/forumsearch.h
   mcp/httpserver.cpp mcp/httpserver.h
   mcp/mcpclient.cpp mcp/mcpclient.h
@@ -386,7 +388,7 @@ if(WIN32)
   target_sources(shotcut PRIVATE windowstools.cpp windowstools.h)
   target_sources(shotcut PRIVATE widgets/d3dvideowidget.h widgets/d3dvideowidget.cpp)
   target_sources(shotcut PRIVATE widgets/openglvideowidget.h widgets/openglvideowidget.cpp)
-  target_link_libraries(shotcut PRIVATE d3d11 d3dcompiler dxgi dxguid ole32)
+  target_link_libraries(shotcut PRIVATE d3d11 d3dcompiler dxgi dxguid ole32 crypt32)
 
   # Runtime exception handler for debug only
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "AMD64")

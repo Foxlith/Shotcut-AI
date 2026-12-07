@@ -24,6 +24,7 @@
 #include <QPointer>
 
 class AIAgentServer;
+class AiTools;
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -47,6 +48,8 @@ public:
 
     /// The running server, or nullptr when it is off.
     void setServer(AIAgentServer *server);
+    /// Also lists the steps of other tools, such as those of the chat panel.
+    void watchTools(AiTools *tools);
     State state() const;
     /// The text of the status: "Connected to Claude", "Waiting for the AI"...
     QString stateText() const;
