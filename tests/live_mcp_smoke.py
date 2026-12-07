@@ -36,6 +36,8 @@ REQUIRED_TOOLS = {
     "add_marker", "list_markers",
     # Stage 4: a whole edit in one call.
     "apply_edit_plan", "export_edit_plan",
+    # Stage 6: review, subtitles and vertical video.
+    "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
 }
 
 
@@ -309,6 +311,44 @@ def edit_plan_checks(client, media):
     check(after["tracks"] == before["tracks"], "two undo steps return the timeline to the start")
 
 
+def review_checks(client, media):
+    """Stage 6: review the edit, subtitles, and the vertical version's safety."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    third = round(length / 3, 3)
+    # A gap of one third between two pieces: black that the review must find.
+    tool(client, "apply_edit_plan", {"plan": {"version": 1, "mode": "replace", "tracks": [
+        {"type": "video", "items": [{"media": path, "out": third},
+                                    {"media": path, "in": third, "out": 2 * third,
+                                     "start": 2 * third}]},
+        {"type": "text", "items": [{"text": "Shotcut AI", "start": 0, "duration": 2,
+                                    "style": "bold"}]}]}})
+    review, _ = tool(client, "review_timeline")
+    black = [issue for issue in review["issues"] if issue["type"] == "black"]
+    check(black and abs(black[0]["start"] - third) < 0.1,
+          "review_timeline finds the black gap at %.2f s" % third)
+    preview, result = tool(client, "render_preview", {"count": 4})
+    images = [block for block in result["content"] if block["type"] == "image"]
+    check(len(preview["frames"]) == 4 and images
+          and len(base64.b64decode(images[0]["data"])) > 1000,
+          "render_preview returns a contact sheet of 4 frames")
+    added, _ = tool(client, "add_subtitles", {"items": [
+        {"start": 0, "end": third, "text": "uno dos tres cuatro"}],
+        "style": "classic", "words_per_item": 2})
+    check(added["items"] == 2, "add_subtitles splits the text into 2 pieces")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the subtitles are one step")
+    unsaved, _ = tool(client, "reframe_vertical", expect_error=True)
+    check("save" in str(unsaved).lower(), "reframe_vertical asks to save the project first")
+    tool(client, "undo")
+    tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "undo returns the timeline to the start")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -329,6 +369,7 @@ def main():
                 raise Failure("--media is needed for the editing checks (or use --read-only)")
             editing_checks(client, options.media)
             edit_plan_checks(client, options.media)
+            review_checks(client, options.media)
         if options.bridge:
             print("MCP through the stdio bridge %s" % options.bridge)
             bridge = BridgeClient(options.bridge, options.url, options.python)

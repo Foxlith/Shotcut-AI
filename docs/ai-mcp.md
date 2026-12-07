@@ -162,6 +162,20 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `list_markers` | Marcadores de la línea de tiempo: texto, inicio, fin y color. |
 | `apply_edit_plan` | Monta una edición entera desde un **EditPlan v1** (clips con entrada/salida, fundidos cruzados, fundidos, volumen, filtros, textos, marcadores y, si se pide, la exportación) en **una sola llamada y un solo paso de deshacer**. Primero revisa el plan: si algo está mal no cambia nada y dice dónde y cómo arreglarlo. Con `dry_run` solo lo revisa y cuenta lo que haría. |
 | `export_edit_plan` | El proyecto actual como EditPlan v1, para cambiarlo y volver a aplicarlo con `mode: replace`. |
+| `render_preview` | Hoja de contactos del montaje: N fotogramas repartidos por toda la línea de tiempo (o un tramo) en una sola imagen, con su tiempo, para revisarlo de un vistazo antes de exportar. |
+| `review_timeline` | Revisa el montaje como un editor y lista qué arreglar, con su tiempo y cómo: tramos en negro, cortes de menos de 0,4 s, textos demasiado cortos para leerse o a la vez, sonido después de la imagen o música que se acaba antes, pistas silenciadas u ocultas con clips, ganancia excesiva y final sin fundido. Incluye una lista de comprobación final. |
+| `add_subtitles` | Subtítulos quemados con estilo: una pista de subtítulos nueva (panel *Subtítulos*) y el filtro *Quemar subtítulos* en la salida. Acepta los segmentos de `transcribe`; `words_per_item` los parte en trozos cortos como en los *reels*. |
+| `reframe_vertical` | Versión vertical (9:16) para Reels, Shorts o TikTok: un proyecto nuevo junto al actual donde cada clip llena el cuadro (centrado), y lo abre. El original no cambia; hay que guardarlo antes. |
+
+### Estilos de texto
+
+`add_title`, los textos del EditPlan (`"style"`) y `add_subtitles` comparten cuatro estilos:
+- `classic`: blanco con contorno oscuro (por defecto);
+- `bold`: letras grandes amarillas con contorno negro, para *reels*;
+- `boxed`: blanco sobre una caja oscura, se lee bien sobre vídeo cargado;
+- `minimal`: letras finas con sombra suave.
+
+Un `color` o un `background` indicados mandan sobre el estilo. `export_edit_plan` devuelve el estilo de cada texto.
 
 ### EditPlan v1: una edición entera en una llamada
 
@@ -194,7 +208,16 @@ En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo
 - Aún no: subtítulos, velocidad y *ducking* (Etapa 6); el plan los rechaza con un mensaje claro.
 - Si algo falla a mitad (por ejemplo, un filtro que solo se puede poner una vez), Shotcut AI deshace lo hecho: o se aplica todo o nada.
 
-**Evals:** `ai/evals/` tiene 5 encargos con su plan de referencia, la misma edición clip a clip y comprobaciones (duración, clips, fundidos, textos, música, tramos, marcadores, exportación). `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta de las dos maneras en la app abierta (el CI de Linux también): con el plan, **5 llamadas y 5 pasos de deshacer**; clip a clip, **30 llamadas y 29 pasos**, con el mismo resultado. `--grade plan.json --task id` revisa un plan escrito por una IA.
+**Evals:** `ai/evals/` tiene 15 encargos con su plan de referencia y comprobaciones (duración, clips, fundidos, textos y estilo, música, tramos, marcadores, filtros, sonoridad, exportación o lo que diga `review_timeline`); 5 tienen también la versión clip a clip. `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta en la app abierta (el CI de Linux también):
+- con el plan: **15/15, una llamada por encargo**;
+- clip a clip: 30 llamadas y 29 pasos para 5 encargos.
+
+Más opciones:
+- `--save-dir` guarda el plan y una hoja de contactos de cada uno;
+- `--grade plan.json --task id` puntúa un plan escrito por cualquier IA;
+- `scripts/run_ai_evals.py` hace que **Claude** ejecute los encargos solo, con la Skill y las herramientas MCP (`--without-plan` le quita `apply_edit_plan`, para comparar).
+
+Rúbrica: [ai/evals/RUBRICA.md](../ai/evals/RUBRICA.md).
 
 ### Ejemplos de peticiones
 
@@ -203,11 +226,28 @@ En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo
 - «Pon un fundido de entrada de 1 segundo al primer clip y enséñame cómo queda en el segundo 0.5.»
 - «Añade el filtro de brillo al clip de A1… perdón, al de V1, y súbelo a 1.3.»
 
+## Skill `editor-video` y plugin de Claude Code
+
+`ai/plugin` empaqueta lo que Claude necesita para editar bien:
+- el servidor MCP de la app (`.mcp.json`, `http://127.0.0.1:9999/mcp`);
+- la Skill **`editor-video`**: cómo leer un encargo, mirar el material, montar con un EditPlan, revisar con `review_timeline` y `render_preview`, y entregar, con las reglas de oficio;
+- una plantilla de *brief*;
+- 6 estilos (`reel_dinamico`, `vlog`, `tutorial`, `entrevista`, `trailer`, `corporativo`) con su ritmo, sus transiciones, sus textos, sus subtítulos y su audio.
+
+En Claude Code:
+
+```
+/plugin marketplace add Foxlith/Shotcut-AI
+/plugin install shotcut-ai@shotcut-ai
+```
+
+Para Claude Desktop, sube la carpeta `ai/plugin/skills/editor-video` como Skill (*Ajustes > Capacidades*) además de conectar la app con *Conectar con Claude*.
+
 ## Chat dentro de la app (Etapa 5)
 
 El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, sin Claude Desktop ni ningún otro programa:
 
-- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **43 herramientas** de Shotcut AI y las 4 del servidor oficial.
+- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **47 herramientas** de Shotcut AI y las 4 del servidor oficial.
   - Las herramientas se ejecutan **dentro de la app** con el mismo código que el servidor MCP (no hace falta que el servidor esté activado).
   - Cada cambio es un paso «IA: …» que aparece en el chat y en *Lo que cambió la IA*.
 - **Análisis de medios:** con Claude, el panel arranca también `shotcut-analysis` (silencios, transcripción, escenas, sonoridad…) y le da sus 11 herramientas (`get_jobs` se llama allí `analysis_get_jobs`), así que *«quita los silencios»* funciona sin otro programa.
@@ -227,7 +267,7 @@ Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene
 | | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
 |---|---|---|
 | Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
-| Herramientas | Las 43 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Herramientas | Las 47 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
 | Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
 
 Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.

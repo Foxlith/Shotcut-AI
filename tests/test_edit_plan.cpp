@@ -164,8 +164,9 @@ private slots:
         QVERIFY(texts.items.at(0).isText);
         QCOMPARE(texts.items.at(0).start, 13);
         QCOMPARE(texts.items.at(0).length, 50);
-        QCOMPARE(texts.items.at(1).length, 75); // 3 s by default
-        QCOMPARE(texts.items.at(1).color, QStringLiteral("#FFFFFF"));
+        QCOMPARE(texts.items.at(1).length, 75);     // 3 s by default
+        QVERIFY(texts.items.at(1).color.isEmpty()); // the style's
+        QCOMPARE(texts.items.at(1).style, QStringLiteral("classic"));
         QCOMPARE(result.markers.size(), 1);
         QCOMPARE(result.markers.at(0).start, 75);
         QVERIFY(result.hasExport);

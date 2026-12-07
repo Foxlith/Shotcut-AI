@@ -1,0 +1,36 @@
+{
+  "id": "reel_dinamico",
+  "nombre": "Reel dinámico",
+  "descripcion": "Vertical, rápido y con energía, para Reels, Shorts y TikTok.",
+  "formato": "9:16",
+  "duracion_s": [
+    15,
+    60
+  ],
+  "plano_s": [
+    0.8,
+    2.0
+  ],
+  "cortar_al_pulso": true,
+  "transiciones": {
+    "por_defecto": "cut",
+    "crossfade_s": 0.2
+  },
+  "textos": {
+    "style": "bold",
+    "position": "center"
+  },
+  "subtitulos": {
+    "usar": true,
+    "style": "bold",
+    "position": "center",
+    "words_per_item": 2
+  },
+  "audio": {
+    "voz_lufs": -14,
+    "musica_db": -12,
+    "fade_out_s": 1.0
+  },
+  "final": "Llamada a la acción en texto los 2 últimos segundos.",
+  "export": "youtube_1080p"
+}

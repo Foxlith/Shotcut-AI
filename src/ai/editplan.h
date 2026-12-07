@@ -73,6 +73,8 @@ struct Context
     /// Whether Shotcut has a filter with this id (list_filters).
     std::function<bool(const QString &id)> hasFilter;
     QStringList exportProfiles;
+    /// The styles of texts (classic, bold...); empty takes any.
+    QStringList textStyles;
 };
 
 struct Filter
@@ -108,8 +110,10 @@ struct Item
     // A text.
     QString text;
     QString position; // top, center or bottom
-    QString color;    // #RRGGBB or #AARRGGBB
+    QString color;    // #RRGGBB or #AARRGGBB; empty: the style's
+    bool hasBackground = false;
     bool background = false;
+    QString style; // classic, bold, boxed or minimal
 };
 
 struct Track

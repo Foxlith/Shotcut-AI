@@ -1,0 +1,39 @@
+{
+  "id": "normalizar_voz",
+  "title": "Igualar la sonoridad",
+  "request": "Monta clip_a y clip_b e iguala su sonoridad a −14 LUFS, como en YouTube.",
+  "plan": {
+    "version": 1,
+    "mode": "replace",
+    "media": {
+      "a": {
+        "path": "${media}/clip_a.mp4"
+      },
+      "b": {
+        "path": "${media}/clip_b.mp4"
+      }
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "items": [
+          {
+            "media": "a",
+            "loudness_lufs": -14
+          },
+          {
+            "media": "b",
+            "loudness_lufs": -14
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "loudness",
+      "lufs": -14,
+      "tolerance": 0.5
+    }
+  ]
+}

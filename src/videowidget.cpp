@@ -635,6 +635,12 @@ QImage VideoWidget::image() const
     return QImage();
 }
 
+int VideoWidget::imagePosition() const
+{
+    SharedFrame frame = m_frameRenderer ? m_frameRenderer->getDisplayFrame() : m_sharedFrame;
+    return frame.is_valid() ? frame.get_position() : -1;
+}
+
 bool VideoWidget::imageIsProxy() const
 {
     bool isProxy = false;

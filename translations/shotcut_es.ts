@@ -582,6 +582,14 @@ Se copiaron los comandos para que puedas ejecutarlos en una terminal.</translati
         <source>Apply edit plan</source>
         <translation>Aplicar plan de edición</translation>
     </message>
+    <message>
+        <source>Add subtitles</source>
+        <translation>Añadir subtítulos</translation>
+    </message>
+    <message>
+        <source>Subtitles</source>
+        <translation>Subtítulos</translation>
+    </message>
 </context>
 <context>
     <name>AlignAudioDialog</name>
@@ -25104,6 +25112,14 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
         <source>Editing: %1...</source>
         <translation>Editando: %1...</translation>
     </message>
+    <message>
+        <source>Analyzing the media: %1...</source>
+        <translation>Analizando los medios: %1...</translation>
+    </message>
+    <message>
+        <source>Starting the media analysis...</source>
+        <translation>Arrancando el análisis de medios...</translation>
+    </message>
 </context>
 <context>
     <name>CoproducerSettingsDialog</name>
@@ -25452,6 +25468,17 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
     <message>
         <source>Claude returned an empty answer.</source>
         <translation>Claude devolvió una respuesta vacía.</translation>
+    </message>
+</context>
+<context>
+    <name>Coproducer::StdioMcpClient</name>
+    <message>
+        <source>The analysis server stopped (exit code %1).</source>
+        <translation>El servidor de análisis se detuvo (código de salida %1).</translation>
+    </message>
+    <message>
+        <source>The analysis server could not start: %1</source>
+        <translation>El servidor de análisis no pudo arrancar: %1</translation>
     </message>
 </context>
 </TS>

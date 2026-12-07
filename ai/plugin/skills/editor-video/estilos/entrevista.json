@@ -1,0 +1,36 @@
+{
+  "id": "entrevista",
+  "nombre": "Entrevista",
+  "descripcion": "La voz manda: cortes limpios entre frases y rótulos con el nombre.",
+  "formato": "16:9",
+  "duracion_s": [
+    120,
+    1800
+  ],
+  "plano_s": [
+    5,
+    15
+  ],
+  "cortar_al_pulso": false,
+  "transiciones": {
+    "por_defecto": "cut",
+    "crossfade_s": 0.4
+  },
+  "textos": {
+    "style": "minimal",
+    "position": "bottom"
+  },
+  "subtitulos": {
+    "usar": true,
+    "style": "classic",
+    "position": "bottom",
+    "words_per_item": 0
+  },
+  "audio": {
+    "voz_lufs": -16,
+    "musica_db": -24,
+    "fade_out_s": 2.0
+  },
+  "final": "Fundido y créditos.",
+  "export": "youtube_1080p"
+}

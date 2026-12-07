@@ -1,0 +1,49 @@
+{
+  "id": "brillo",
+  "title": "Aclarar un clip",
+  "request": "Pon clip_a y clip_b, y aclara un poco solo clip_b (brillo 1,2).",
+  "plan": {
+    "version": 1,
+    "mode": "replace",
+    "media": {
+      "a": {
+        "path": "${media}/clip_a.mp4"
+      },
+      "b": {
+        "path": "${media}/clip_b.mp4"
+      }
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "items": [
+          {
+            "media": "a"
+          },
+          {
+            "media": "b",
+            "filters": [
+              {
+                "id": "brightness",
+                "params": {
+                  "level": 1.2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "filters",
+      "contains": "brightness",
+      "clip": 1
+    },
+    {
+      "type": "clips",
+      "count": 2
+    }
+  ]
+}

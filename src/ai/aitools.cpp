@@ -34,6 +34,7 @@
 #include "models/metadatamodel.h"
 #include "models/multitrackmodel.h"
 #include "models/playlistmodel.h"
+#include "models/subtitlesmodel.h"
 #include "player.h"
 #include "proxymanager.h"
 #include "qmltypes/qmlfilter.h"
@@ -43,18 +44,23 @@
 #include "util.h"
 #include "videowidget.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <QAction>
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDomDocument>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPainter>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QStandardPaths>
@@ -1045,6 +1051,8 @@ QJsonObject jobJson(int index, AbstractJob *job)
 
 /// Adds a filter to a timeline clip like add_filter and sets its properties. Returns the
 /// row of the new filter in the clip's filters, or -1 with error.
+int addLoadedFilter(QmlMetadata *meta, const QJsonObject &parameters, QString &error);
+
 int addClipFilter(
     int track, int clip, const QString &id, const QJsonObject &parameters, QString &error)
 {
@@ -1055,6 +1063,34 @@ int addClipFilter(
     }
     if (!loadClipFilters(track, clip, error))
         return -1;
+    return addLoadedFilter(meta, parameters, error);
+}
+
+/// Adds a filter to the output of the timeline (all the video), like selecting Output in
+/// the timeline and adding it in the Filters panel.
+int addOutputFilter(const QString &id, const QJsonObject &parameters, QString &error)
+{
+    QmlMetadata *meta = filters()->metadata(id);
+    if (!meta) {
+        error = QStringLiteral("The filter %1 is not available in this build.").arg(id);
+        return -1;
+    }
+    showProjectInPlayer();
+    timeline()->selectMultitrack();
+    timeline()->flushSelection();
+    QCoreApplication::processEvents();
+    auto model = filters()->attachedModel();
+    if (!model->producer() || model->producer()->type() != mlt_service_tractor_type) {
+        error = QStringLiteral("Could not select the output of the timeline.");
+        return -1;
+    }
+    return addLoadedFilter(meta, parameters, error);
+}
+
+/// Adds a filter to what the Filters panel shows (a clip or the output) and sets its
+/// properties. Returns its row, or -1 with error.
+int addLoadedFilter(QmlMetadata *meta, const QJsonObject &parameters, QString &error)
+{
     MAIN.onFiltersDockTriggered(true);
     auto model = filters()->attachedModel();
     auto serviceAt = [model](int row) -> void * {
@@ -1133,6 +1169,87 @@ int titlesTrack(bool &created)
     return track;
 }
 
+/// A look for texts (titles, EditPlan texts and subtitles), as properties of Shotcut's
+/// text filters. The AI names it; a color or a background given with the text wins.
+struct TextStyle
+{
+    const char *id;
+    const char *description;
+    const char *foreground;
+    const char *outlineColor;
+    int outline;
+    const char *background;
+    int pad;
+    int weight;
+};
+
+const TextStyle kTextStyles[] = {
+    {"classic", "white with a dark outline", "#ffffffff", "#aa000000", 3, "#00000000", 0, 600},
+    {"bold",
+     "big yellow letters with a black outline, for reels",
+     "#ffffd400",
+     "#ff000000",
+     6,
+     "#00000000",
+     0,
+     900},
+    {"boxed",
+     "white on a dark box, easy to read over busy video",
+     "#ffffffff",
+     "#00000000",
+     0,
+     "#cc000000",
+     16,
+     700},
+    {"minimal",
+     "thin white letters with a soft shadow",
+     "#ffffffff",
+     "#66000000",
+     2,
+     "#00000000",
+     0,
+     400},
+};
+
+const TextStyle *textStyle(const QString &id)
+{
+    for (const auto &style : kTextStyles) {
+        if (id == QLatin1String(style.id))
+            return &style;
+    }
+    return nullptr;
+}
+
+QStringList textStyleIds()
+{
+    QStringList ids;
+    for (const auto &style : kTextStyles)
+        ids << QString::fromLatin1(style.id);
+    return ids;
+}
+
+/// The properties of a style; \a color and \a background override it when given.
+QJsonObject textStyleParameters(const QString &styleId, const QColor &color, int background)
+{
+    const auto style = textStyle(styleId) ? textStyle(styleId) : &kTextStyles[0];
+    const bool box = background < 0 ? QLatin1String(style->background) != QLatin1String("#00000000")
+                                    : background > 0;
+    return QJsonObject{{"fgcolour",
+                        color.isValid() ? color.name(QColor::HexArgb)
+                                        : QString::fromLatin1(style->foreground)},
+                       {"olcolour", QString::fromLatin1(style->outlineColor)},
+                       {"outline", style->outline},
+                       {"bgcolour",
+                        box ? (QLatin1String(style->background) != QLatin1String("#00000000")
+                                   ? QString::fromLatin1(style->background)
+                                   : QStringLiteral("#99000000"))
+                            : QStringLiteral("#00000000")},
+                       {"pad", box ? qMax(12, style->pad) : 0},
+                       {"weight", style->weight},
+                       // Remembered so that export_edit_plan can give the style back.
+                       {"shotcut:aiStyle", QString::fromLatin1(style->id)}};
+}
+
 /// The three places of a title: geometry and vertical alignment of Text: Simple.
 struct TitlePlace
 {
@@ -1155,7 +1272,8 @@ int placeTitle(int track,
                const QString &text,
                const QString &position,
                const QColor &color,
-               bool background,
+               int background,
+               const QString &style,
                QString &error)
 {
     // A transparent clip that carries the text.
@@ -1175,17 +1293,13 @@ int placeTitle(int track,
         if (position == QLatin1String(candidate.position))
             place = &candidate;
     }
-    const QJsonObject parameters{{"argument", text},
-                                 {"geometry", place->geometry},
-                                 {"halign", "center"},
-                                 {"valign", place->valign},
-                                 {"fgcolour", color.name(QColor::HexArgb)},
-                                 {"olcolour", "#aa000000"},
-                                 {"outline", 3},
-                                 {"bgcolour", background ? "#99000000" : "#00000000"},
-                                 {"pad", background ? 12 : 0},
-                                 {"size", MLT.profile().height()},
-                                 {"shotcut:usePointSize", 0}};
+    auto parameters = textStyleParameters(style, color, background);
+    parameters.insert("argument", text);
+    parameters.insert("geometry", QString::fromLatin1(place->geometry));
+    parameters.insert("halign", "center");
+    parameters.insert("valign", QString::fromLatin1(place->valign));
+    parameters.insert("size", MLT.profile().height());
+    parameters.insert("shotcut:usePointSize", 0);
     if (addClipFilter(track, clip, QStringLiteral("dynamicText"), parameters, error) < 0)
         return -1;
     return clip;
@@ -1230,6 +1344,7 @@ Mcp::ToolResult startExport(const ExportProfile &profile, const QString &target)
 {
     if (!MAIN.isMultitrackValid() || !MAIN.multitrack())
         return failure(QStringLiteral("The timeline is empty: add clips first."));
+    timeline()->subtitlesModel()->commitPendingChanges();
     // The project as MLT XML, like the Export panel.
     QTemporaryFile tmp(Util::writableTemporaryFile(target));
     if (!tmp.open())
@@ -1381,6 +1496,7 @@ EditPlan::Context planContext()
         return info.length > 0;
     };
     context.hasFilter = [](const QString &id) { return filters()->metadata(id) != nullptr; };
+    context.textStyles = textStyleIds();
     for (const auto &profile : kExportProfiles)
         context.exportProfiles << QString::fromLatin1(profile.id);
     return context;
@@ -1537,8 +1653,9 @@ bool applyPlan(const EditPlan::Plan &plan, QString &error)
                                item.length,
                                item.text,
                                item.position,
-                               QColor(item.color),
-                               item.background,
+                               item.color.isEmpty() ? QColor() : QColor(item.color),
+                               item.hasBackground ? int(item.background) : -1,
+                               item.style,
                                error)
                     < 0) {
                     error = QStringLiteral("%1: %2").arg(item.where, error);
@@ -1653,6 +1770,9 @@ QJsonObject projectPlan(QStringList &warnings)
                                             planColor(QString::fromUtf8(filter->get("fgcolour")))}};
                     if (QColor(QString::fromUtf8(filter->get("bgcolour"))).alpha() > 0)
                         textItem["background"] = true;
+                    const auto style = QString::fromUtf8(filter->get("shotcut:aiStyle"));
+                    if (textStyle(style))
+                        textItem["style"] = style;
                     continue;
                 }
                 if (id == QLatin1String("audioGain")) {
@@ -1968,7 +2088,28 @@ void AiTools::registerTools(Mcp::Server &server)
                     if (!parseTime(arguments.value("position"), position, error))
                         return failure(error);
                 } else if (auto videoWidget = qobject_cast<Mlt::VideoWidget *>(MLT.videoWidget())) {
-                    image = videoWidget->image();
+                    if (MLT.producer()->get_speed() != 0.0) {
+                        // Playing: the frame on screen now.
+                        image = videoWidget->image();
+                        position = qMax(0, videoWidget->imagePosition());
+                    } else {
+                        // Right after a seek the player still reports, and the viewer still
+                        // shows, the previous frame: wait for the frame that the seek asked
+                        // for, else render it below.
+                        position = MLT.producer()->position();
+                        // A source clip's frames may count from the start of its file.
+                        const int absolute = position + MLT.producer()->get_in();
+                        auto shown = [&]() {
+                            const int frame = videoWidget->imagePosition();
+                            return frame == position || frame == absolute;
+                        };
+                        QElapsedTimer waited;
+                        waited.start();
+                        while (!shown() && waited.elapsed() < 700)
+                            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+                        if (shown())
+                            image = videoWidget->image();
+                    }
                 }
                 if (image.isNull()) {
                     // Render a copy, so that the player and the playhead do not move.
@@ -3111,8 +3252,10 @@ void AiTools::registerTools(Mcp::Server &server)
                   "start": {"type": ["number", "string"], "description": "When it appears (seconds or timecode)."},
                   "duration": {"type": ["number", "string"], "description": "How long it stays (default 3 s)."},
                   "position": {"type": "string", "enum": ["top", "center", "bottom"]},
-                  "color": {"type": "string", "description": "Text color such as #FFFFFF (default white)."},
-                  "background": {"type": "boolean", "description": "A dark box behind the text (default false)."}},
+                  "color": {"type": "string", "description": "Text color such as #FFFFFF (default: the style's)."},
+                  "background": {"type": "boolean", "description": "A dark box behind the text (default: the style's)."},
+                  "style": {"type": "string", "enum": ["classic", "bold", "boxed", "minimal"],
+                    "description": "classic (white, dark outline; default), bold (big yellow, for reels), boxed (white on a dark box) or minimal."}},
                 "required": ["text", "start"], "additionalProperties": false})json",
         editing(),
         [this](const QJsonObject &arguments) {
@@ -3133,9 +3276,16 @@ void AiTools::registerTools(Mcp::Server &server)
                     return failure(error);
                 if (duration < 1)
                     return failure(QStringLiteral("The duration must be at least one frame."));
-                QColor color(arguments.value("color").toString(QStringLiteral("#FFFFFF")));
-                if (!color.isValid())
-                    return failure(QStringLiteral("The color must look like #FFFFFF."));
+                QColor color;
+                if (arguments.contains("color")) {
+                    color = QColor(arguments.value("color").toString());
+                    if (!color.isValid())
+                        return failure(QStringLiteral("The color must look like #FFFFFF."));
+                }
+                const auto style = arguments.value("style").toString(QStringLiteral("classic"));
+                if (!textStyle(style))
+                    return failure(QStringLiteral("Unknown style: use %1.")
+                                       .arg(textStyleIds().join(QStringLiteral(", "))));
                 bool created = false;
                 const int track = titlesTrack(created);
                 if (track < 0)
@@ -3148,7 +3298,10 @@ void AiTools::registerTools(Mcp::Server &server)
                                             text,
                                             arguments.value("position").toString(),
                                             color,
-                                            arguments.value("background").toBool(),
+                                            arguments.contains("background")
+                                                ? int(arguments.value("background").toBool())
+                                                : -1,
+                                            style,
                                             error);
                 if (clip < 0)
                     return failure(error);
@@ -3424,6 +3577,636 @@ void AiTools::registerTools(Mcp::Server &server)
                 return Mcp::ToolResult::success(result);
             });
         });
+
+    // --- Review, subtitles and vertical video (Stage 6) ---------------------------------
+
+    add("render_preview",
+        "Render preview",
+        "A contact sheet of the edit: frames spread over the whole timeline (or start to end) "
+        "in one image, each with its time, so that you can review the video at a glance "
+        "before exporting. Use get_frame to look closer at one moment.",
+        R"json({"type": "object",
+                "properties": {
+                  "start": {"type": ["number", "string"], "description": "Default: the beginning."},
+                  "end": {"type": ["number", "string"], "description": "Default: the end."},
+                  "count": {"type": "integer", "minimum": 1, "maximum": 30, "description": "Frames (default 12)."},
+                  "columns": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Default 4."},
+                  "frame_width": {"type": "integer", "minimum": 120, "maximum": 640, "description": "Width of each frame (default 240)."}},
+                "additionalProperties": false})json",
+        readOnly(),
+        [this](const QJsonObject &arguments) {
+            return run([&]() {
+                if (!MAIN.isMultitrackValid() || !MAIN.multitrack())
+                    return failure(QStringLiteral("The timeline is empty: add clips first."));
+                const int length = MAIN.multitrack()->get_length();
+                if (length < 1)
+                    return failure(QStringLiteral("The timeline is empty: add clips first."));
+                int start = 0, end = length - 1;
+                QString error;
+                if (arguments.contains("start")
+                    && !parseTime(arguments.value("start"), start, error))
+                    return failure(error);
+                if (arguments.contains("end") && !parseTime(arguments.value("end"), end, error))
+                    return failure(error);
+                start = qBound(0, start, length - 1);
+                end = qBound(start, end, length - 1);
+                const int count = qBound(1, arguments.value("count").toInt(12), 30);
+                const int columns = qBound(1, arguments.value("columns").toInt(4), qMin(8, count));
+                const int width = qBound(120, arguments.value("frame_width").toInt(240), 640);
+                const double aspect = MLT.profile().dar() > 0.0 ? MLT.profile().dar() : 16.0 / 9.0;
+                const int height = qMax(2, qRound(width / aspect / 2.0) * 2);
+                timeline()->subtitlesModel()->commitPendingChanges();
+                // A copy, so that the player and the playhead do not move.
+                Mlt::Producer copy(MLT.profile(),
+                                   "xml-string",
+                                   MLT.XML(MAIN.multitrack()).toUtf8().constData());
+                if (!copy.is_valid())
+                    return failure(QStringLiteral("Could not render the video."));
+                const int label = 18, gap = 4;
+                const int rows = (count + columns - 1) / columns;
+                QImage sheet(columns * (width + gap) + gap,
+                             rows * (height + label + gap) + gap,
+                             QImage::Format_RGB888);
+                sheet.fill(QColor(QStringLiteral("#16181c")));
+                QPainter painter(&sheet);
+                painter.setPen(QColor(QStringLiteral("#e8e8e8")));
+                auto font = painter.font();
+                font.setPixelSize(12);
+                painter.setFont(font);
+                QJsonArray frames;
+                for (int i = 0; i < count; ++i) {
+                    const int position = count == 1 ? start
+                                                    : start
+                                                          + qRound64(double(end - start) * i
+                                                                     / (count - 1));
+                    const auto image = MLT.image(copy, position, width, height);
+                    const int x = gap + (i % columns) * (width + gap);
+                    const int y = gap + (i / columns) * (height + label + gap);
+                    if (!image.isNull())
+                        painter.drawImage(QRect(x, y, width, height), image);
+                    painter.drawText(QRect(x, y + height, width, label),
+                                     Qt::AlignCenter,
+                                     QStringLiteral("%1  %2").arg(i + 1).arg(timecodeOf(position)));
+                    frames.append(QJsonObject{{"index", i + 1}, {"time", timeJson(position)}});
+                }
+                painter.end();
+                QByteArray bytes;
+                QBuffer buffer(&bytes);
+                buffer.open(QIODevice::WriteOnly);
+                sheet.save(&buffer, "JPG", 80);
+                auto result = Mcp::ToolResult::success(
+                    QJsonObject{{"frames", frames},
+                                {"columns", columns},
+                                {"size",
+                                 QStringLiteral("%1x%2").arg(sheet.width()).arg(sheet.height())}});
+                result.extraContent.append(
+                    QJsonObject{{"type", "image"},
+                                {"data", QString::fromLatin1(bytes.toBase64())},
+                                {"mimeType", "image/jpeg"}});
+                return result;
+            });
+        });
+
+    add("review_timeline",
+        "Review timeline",
+        "Checks the edit like an editor would before exporting and lists what to fix, each "
+        "with its time and how to fix it: black frames (nothing on the video tracks), flash "
+        "cuts (very short clips), texts too short to read or shown at the same time, sound "
+        "after the picture ends or music that stops early, muted or hidden tracks with clips, "
+        "very loud clips and an ending without a fade. Then look with render_preview.",
+        R"json({"type": "object", "properties": {}, "additionalProperties": false})json",
+        readOnly(),
+        [this](const QJsonObject &) {
+            return run([]() {
+                if (!MAIN.isMultitrackValid() || !MAIN.multitrack())
+                    return failure(QStringLiteral("The timeline is empty: add clips first."));
+                const double fps = framesPerSecond();
+                const int duration = MAIN.multitrack()->get_length();
+                QJsonArray issues;
+                auto issue = [&](const char *severity,
+                                 const char *type,
+                                 int start,
+                                 int end,
+                                 const QString &where,
+                                 const QString &message,
+                                 const QString &fix) {
+                    QJsonObject json{{"severity", severity},
+                                     {"type", type},
+                                     {"start", secondsOf(start)},
+                                     {"message", message},
+                                     {"fix", fix}};
+                    if (end > start)
+                        json["end"] = secondsOf(end);
+                    if (!where.isEmpty())
+                        json["where"] = where;
+                    issues.append(json);
+                };
+                auto isTitle = [](int track, int clip) {
+                    auto info = multitrack()->getClipInfo(track, clip);
+                    return info && info->producer
+                           && QString::fromUtf8(info->producer->parent().get("mlt_service"))
+                                  == QLatin1String("color")
+                           && QString::fromUtf8(info->producer->parent().get("resource"))
+                                  .endsWith(QLatin1String("00000000"));
+                };
+                // What the picture shows, track by track.
+                QList<QPair<int, int>> covered;
+                QList<QPair<int, int>> titles;
+                QStringList titleTexts;
+                int videoEnd = 0, audioEnd = 0;
+                for (int track = 0; track < trackCount(); ++track) {
+                    const auto index = multitrack()->index(track);
+                    const bool audio = index.data(MultitrackModel::IsAudioRole).toBool();
+                    const auto code = trackCode(track);
+                    int clips = 0;
+                    for (int clip = 0; clip < clipCountOf(track); ++clip) {
+                        const auto clipIndex = clipModelIndex(track, clip);
+                        if (clipIndex.data(MultitrackModel::IsBlankRole).toBool())
+                            continue;
+                        ++clips;
+                        const int start = clipIndex.data(MultitrackModel::StartRole).toInt();
+                        const int length = clipIndex.data(MultitrackModel::DurationRole).toInt();
+                        const auto where = QStringLiteral("%1 clip %2").arg(code).arg(clip);
+                        if (audio) {
+                            audioEnd = qMax(audioEnd, start + length);
+                        } else if (isTitle(track, clip)) {
+                            titles.append({start, start + length});
+                            QString text;
+                            auto info = multitrack()->getClipInfo(track, clip);
+                            for (int i = 0; info && i < info->producer->filter_count(); ++i) {
+                                std::unique_ptr<Mlt::Filter> filter(info->producer->filter(i));
+                                if (filter && QString::fromUtf8(filter->get("argument")).size())
+                                    text = QString::fromUtf8(filter->get("argument"));
+                            }
+                            titleTexts << text;
+                            const int words = text.split(QRegularExpression(QStringLiteral("\\s+")),
+                                                         Qt::SkipEmptyParts)
+                                                  .size();
+                            const double readable = qMax(1.5, 0.5 + words / 3.0);
+                            if (length < qRound(readable * fps))
+                                issue("warning",
+                                      "text_too_short",
+                                      start,
+                                      start + length,
+                                      where,
+                                      QStringLiteral("\"%1\" is on screen %2 s; %3 words need "
+                                                     "about %4 s to read.")
+                                          .arg(text.left(40))
+                                          .arg(secondsOf(length))
+                                          .arg(words)
+                                          .arg(round3(readable)),
+                                      QStringLiteral("Make it longer (trim_clip with negative "
+                                                     "values) or shorter."));
+                        } else if (!index.data(MultitrackModel::IsHiddenRole).toBool()) {
+                            covered.append({start, start + length});
+                            videoEnd = qMax(videoEnd, start + length);
+                            if (!clipIndex.data(MultitrackModel::IsTransitionRole).toBool()
+                                && length < qRound(0.4 * fps))
+                                issue("warning",
+                                      "flash_cut",
+                                      start,
+                                      start + length,
+                                      where,
+                                      QStringLiteral("A clip of %1 s flashes by.")
+                                          .arg(secondsOf(length)),
+                                      QStringLiteral(
+                                          "Remove it (remove_clip) or make it at least 0.5 s."));
+                        }
+                        // Very loud clips.
+                        auto info = multitrack()->getClipInfo(track, clip);
+                        for (int i = 0;
+                             info && info->producer && i < info->producer->filter_count();
+                             ++i) {
+                            std::unique_ptr<Mlt::Filter> filter(info->producer->filter(i));
+                            if (filter
+                                && QString::fromUtf8(filter->get(kShotcutFilterProperty))
+                                       == QLatin1String("audioGain")
+                                && filter->get_double("level") > 6.0)
+                                issue("warning",
+                                      "too_loud",
+                                      start,
+                                      start + length,
+                                      where,
+                                      QStringLiteral("The volume is raised %1 dB: it may distort.")
+                                          .arg(round3(filter->get_double("level"))),
+                                      QStringLiteral("Use normalize_audio instead of a big gain."));
+                        }
+                    }
+                    if (clips > 0 && index.data(MultitrackModel::IsMuteRole).toBool())
+                        issue("warning",
+                              "muted_track",
+                              0,
+                              0,
+                              code,
+                              QStringLiteral(
+                                  "Track %1 is muted: its sound will not be in the video.")
+                                  .arg(code),
+                              QStringLiteral("Unmute it with set_track if it should be heard."));
+                    if (clips > 0 && !audio && index.data(MultitrackModel::IsHiddenRole).toBool())
+                        issue("warning",
+                              "hidden_track",
+                              0,
+                              0,
+                              code,
+                              QStringLiteral("Track %1 is hidden: its clips will not be seen.")
+                                  .arg(code),
+                              QStringLiteral("Show it with set_track if it should be seen."));
+                }
+                // Black: moments that no visible video clip covers.
+                std::sort(covered.begin(), covered.end());
+                int cursor = 0;
+                for (const auto &range : covered) {
+                    if (range.first > cursor)
+                        issue("error",
+                              "black",
+                              cursor,
+                              range.first,
+                              QString(),
+                              QStringLiteral("The picture is black from %1 to %2 s.")
+                                  .arg(secondsOf(cursor))
+                                  .arg(secondsOf(range.first)),
+                              QStringLiteral("Close the gap (move_clip) or put a clip there."));
+                    cursor = qMax(cursor, range.second);
+                }
+                if (cursor < duration && cursor > 0)
+                    issue("error",
+                          "black",
+                          cursor,
+                          duration,
+                          QString(),
+                          QStringLiteral("The picture is black at the end, from %1 s.")
+                              .arg(secondsOf(cursor)),
+                          QStringLiteral(
+                              "Trim the sound or the texts that go on after the video."));
+                // Texts at the same time.
+                for (int i = 0; i < titles.size(); ++i) {
+                    for (int j = i + 1; j < titles.size(); ++j) {
+                        const int from = qMax(titles.at(i).first, titles.at(j).first);
+                        const int to = qMin(titles.at(i).second, titles.at(j).second);
+                        if (to > from)
+                            issue("info",
+                                  "texts_together",
+                                  from,
+                                  to,
+                                  QString(),
+                                  QStringLiteral("\"%1\" and \"%2\" are on screen together.")
+                                      .arg(titleTexts.at(i).left(30), titleTexts.at(j).left(30)),
+                                  QStringLiteral(
+                                      "Check that they do not cover each other (render_preview)."));
+                    }
+                }
+                // Sound and picture end together.
+                if (audioEnd > videoEnd + qRound(0.5 * fps))
+                    issue("warning",
+                          "sound_after_picture",
+                          videoEnd,
+                          audioEnd,
+                          QString(),
+                          QStringLiteral("The sound goes on %1 s after the picture ends.")
+                              .arg(secondsOf(audioEnd - videoEnd)),
+                          QStringLiteral("Trim the audio to end with the video, with a fade out."));
+                else if (audioEnd > 0 && audioEnd < videoEnd - qRound(fps))
+                    issue("info",
+                          "music_ends_early",
+                          audioEnd,
+                          videoEnd,
+                          QString(),
+                          QStringLiteral("The audio tracks stop %1 s before the end.")
+                              .arg(secondsOf(videoEnd - audioEnd)),
+                          QStringLiteral(
+                              "Make the music last to the end, or fade it out on purpose."));
+                // The ending.
+                bool fadedEnd = false;
+                for (int track = 0; track < videoTrackCount(); ++track) {
+                    for (int clip = 0; clip < clipCountOf(track); ++clip) {
+                        const auto clipIndex = clipModelIndex(track, clip);
+                        if (!clipIndex.data(MultitrackModel::IsBlankRole).toBool()
+                            && clipIndex.data(MultitrackModel::StartRole).toInt()
+                                       + clipIndex.data(MultitrackModel::DurationRole).toInt()
+                                   >= videoEnd
+                            && clipIndex.data(MultitrackModel::FadeOutRole).toInt() > 0)
+                            fadedEnd = true;
+                    }
+                }
+                if (videoEnd > 0 && !fadedEnd)
+                    issue("info",
+                          "hard_ending",
+                          videoEnd,
+                          videoEnd,
+                          QString(),
+                          QStringLiteral("The video ends without a fade."),
+                          QStringLiteral("A fade out of about 1 s (set_fade) ends it softly."));
+                QJsonObject counts{{"error", 0}, {"warning", 0}, {"info", 0}};
+                for (const auto &value : issues) {
+                    const auto severity = value.toObject().value("severity").toString();
+                    counts[severity] = counts.value(severity).toInt() + 1;
+                }
+                const QJsonArray
+                    checklist{"The first 3 seconds show what the video is about.",
+                              "Every text is readable and stays long enough.",
+                              "No black frames, jumps or cuts in the middle of a word.",
+                              "The voice is clear; the music stays under it.",
+                              "It ends cleanly: a fade, a final title or a call to action."};
+                return Mcp::ToolResult::success(
+                    QJsonObject{{"duration", timeJson(duration)},
+                                {"issues", issues},
+                                {"counts", counts},
+                                {"verdict",
+                                 counts.value("error").toInt() > 0
+                                     ? QStringLiteral("Fix the errors before exporting.")
+                                     : QStringLiteral("No errors; look at the warnings and the "
+                                                      "checklist with render_preview.")},
+                                {"checklist", checklist}});
+            });
+        });
+
+    add("add_subtitles",
+        "Add subtitles",
+        "Adds subtitles to the video, burned in with a style: a new subtitle track (Subtitles "
+        "panel) and Shotcut's Subtitle Burn In filter on the output. The items are timeline "
+        "times, for example the segments of transcribe from shotcut-analysis (move them if "
+        "the clip does not start at 0 or was cut). words_per_item splits them into short "
+        "pieces, as reels do (1 to 3 words). Styles: classic, bold (big yellow, for reels), "
+        "boxed and minimal.",
+        R"json({"type": "object",
+                "properties": {
+                  "items": {"type": "array", "minItems": 1, "items": {"type": "object",
+                    "properties": {"start": {"type": ["number", "string"]}, "end": {"type": ["number", "string"]},
+                      "text": {"type": "string"}},
+                    "required": ["start", "end", "text"], "additionalProperties": false}},
+                  "style": {"type": "string", "enum": ["classic", "bold", "boxed", "minimal"]},
+                  "position": {"type": "string", "enum": ["bottom", "center", "top"], "description": "Default bottom."},
+                  "words_per_item": {"type": "integer", "minimum": 1, "maximum": 20},
+                  "name": {"type": "string", "description": "Name of the subtitle track."},
+                  "language": {"type": "string", "description": "Such as es or en."}},
+                "required": ["items"], "additionalProperties": false})json",
+        editing(),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Add subtitles"), [&]() {
+                if (!MAIN.isMultitrackValid())
+                    return failure(QStringLiteral("The timeline is empty: add clips first."));
+                auto model = timeline()->subtitlesModel();
+                if (!model->isValid())
+                    return failure(QStringLiteral("The project cannot have subtitles yet."));
+                const auto style = arguments.value("style").toString(QStringLiteral("classic"));
+                if (!textStyle(style))
+                    return failure(QStringLiteral("Unknown style: use %1.")
+                                       .arg(textStyleIds().join(QStringLiteral(", "))));
+                const double fps = framesPerSecond();
+                const int perItem = arguments.value("words_per_item").toInt(0);
+                struct Piece
+                {
+                    qint64 start;
+                    qint64 end;
+                    QString text;
+                };
+                QList<Piece> pieces;
+                const auto items = arguments.value("items").toArray();
+                for (int i = 0; i < items.size(); ++i) {
+                    const auto item = items.at(i).toObject();
+                    int start = 0, end = 0;
+                    QString error;
+                    if (!parseTime(item.value("start"), start, error)
+                        || !parseTime(item.value("end"), end, error))
+                        return failure(QStringLiteral("items[%1]: %2").arg(i).arg(error));
+                    const auto text = item.value("text").toString().simplified();
+                    if (text.isEmpty() || end <= start)
+                        continue;
+                    const qint64 from = qRound64(start * 1000.0 / fps);
+                    const qint64 to = qRound64(end * 1000.0 / fps);
+                    const auto words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    if (perItem <= 0 || words.size() <= perItem) {
+                        pieces.append({from, to, text});
+                        continue;
+                    }
+                    // Short pieces, timed by their share of the letters.
+                    const double total = text.size();
+                    double offset = 0.0;
+                    for (int w = 0; w < words.size(); w += perItem) {
+                        const auto piece = words.mid(w, perItem).join(QLatin1Char(' '));
+                        const double share = (piece.size() + 1) / (total + 1);
+                        const qint64 pieceStart = from + qRound64(offset * (to - from));
+                        offset = qMin(1.0, offset + share);
+                        const qint64 pieceEnd = w + perItem >= words.size()
+                                                    ? to
+                                                    : from + qRound64(offset * (to - from));
+                        pieces.append({pieceStart, qMax(pieceStart + 1, pieceEnd), piece});
+                    }
+                }
+                if (pieces.isEmpty())
+                    return failure(QStringLiteral("No item has text and an end after its start."));
+                std::sort(pieces.begin(), pieces.end(), [](const Piece &a, const Piece &b) {
+                    return a.start < b.start;
+                });
+                QList<Subtitles::SubtitleItem> subtitleItems;
+                for (int i = 0; i < pieces.size(); ++i) {
+                    auto end = pieces.at(i).end;
+                    if (i + 1 < pieces.size())
+                        end = qMin(end, pieces.at(i + 1).start); // no overlap
+                    if (end <= pieces.at(i).start)
+                        continue;
+                    subtitleItems.append({pieces.at(i).start, end, pieces.at(i).text.toStdString()});
+                }
+                auto base = arguments.value("name").toString().trimmed();
+                if (base.isEmpty())
+                    base = tr("Subtitles");
+                auto name = base;
+                for (int n = 2; model->getTrackIndex(name) >= 0; ++n)
+                    name = QStringLiteral("%1 %2").arg(base).arg(n);
+                SubtitlesModel::SubtitleTrack track{name, arguments.value("language").toString()};
+                showProjectInPlayer();
+                model->importSubtitlesToNewTrack(track, subtitleItems);
+                model->commitPendingChanges();
+                if (model->getTrackIndex(name) < 0)
+                    return failure(QStringLiteral("Shotcut could not add the subtitle track."));
+                const auto position = arguments.value("position").toString(QStringLiteral("bottom"));
+                QString geometry = QStringLiteral("10%/76%:80%x18%"),
+                        valign = QStringLiteral("bottom");
+                if (position == QLatin1String("center")) {
+                    geometry = QStringLiteral("10%/41%:80%x18%");
+                    valign = QStringLiteral("middle");
+                } else if (position == QLatin1String("top")) {
+                    geometry = QStringLiteral("10%/6%:80%x18%");
+                    valign = QStringLiteral("top");
+                }
+                auto parameters = textStyleParameters(style, QColor(), -1);
+                parameters.insert("feed", name);
+                parameters.insert("geometry", geometry);
+                parameters.insert("valign", valign);
+                parameters.insert("halign", "center");
+                parameters.insert("shotcut:usePointSize", 1);
+                // Subtitles are smaller than titles: a thinner outline reads better.
+                parameters.insert("size",
+                                  MLT.profile().height()
+                                      / (style == QLatin1String("bold") ? 10 : 18));
+                parameters.insert("outline", qMin(4, parameters.value("outline").toInt()));
+                QString error;
+                if (addOutputFilter(QStringLiteral("subtitles"), parameters, error) < 0)
+                    return failure(error);
+                return Mcp::ToolResult::success(QJsonObject{{"track", name},
+                                                            {"items", subtitleItems.size()},
+                                                            {"style", style},
+                                                            {"position", position}});
+            });
+        });
+
+    add("reframe_vertical",
+        "Reframe vertical",
+        "Makes a vertical (9:16) version of the project for Reels, Shorts or TikTok: a new "
+        "project file next to the current one, where each clip fills the vertical frame "
+        "(centered, cropping the sides), and opens it. The current project is not changed; "
+        "it must be saved first (save_project). Then move a clip's framing with "
+        "set_filter_param on its Size, Position & Rotate filter.",
+        R"json({"type": "object",
+                "properties": {
+                  "name": {"type": "string", "description": "File name of the new project (default: the current name + \" (9x16)\")."},
+                  "overwrite": {"type": "boolean"}},
+                "additionalProperties": false})json",
+        editing(false, true),
+        [this](const QJsonObject &arguments) {
+            return run([&]() {
+                if (!MAIN.isMultitrackValid())
+                    return failure(QStringLiteral("The timeline is empty: add clips first."));
+                const QFileInfo current(MAIN.fileName());
+                if (MAIN.fileName().isEmpty() || !current.isFile() || MAIN.isWindowModified())
+                    return failure(QStringLiteral(
+                        "Save the project first (save_project, with the user's OK): the vertical "
+                        "version is made from the saved file, which stays as it is."));
+                const int width = MLT.profile().width(), height = MLT.profile().height();
+                if (height >= width)
+                    return failure(QStringLiteral("The project is already vertical or square."));
+                auto name = QFileInfo(arguments.value("name").toString().trimmed()).fileName();
+                if (name.isEmpty())
+                    name = current.completeBaseName() + QStringLiteral(" (9x16)");
+                if (!name.endsWith(QLatin1String(".mlt"), Qt::CaseInsensitive))
+                    name += QStringLiteral(".mlt");
+                const auto target = current.dir().absoluteFilePath(name);
+                if (QFileInfo(target) == current)
+                    return failure(
+                        QStringLiteral("Give another name: the current project stays as it is."));
+                if (QFileInfo::exists(target) && !arguments.value("overwrite").toBool())
+                    return failure(
+                        QStringLiteral("%1 already exists: pass overwrite true, or another name.")
+                            .arg(QDir::toNativeSeparators(target)));
+                QFile file(current.absoluteFilePath());
+                QDomDocument dom;
+                if (!file.open(QIODevice::ReadOnly) || !dom.setContent(&file))
+                    return failure(QStringLiteral("Could not read the project file."));
+                file.close();
+                // The frame: as tall as the old one was wide (1920x1080 -> 1080x1920).
+                const int newWidth = height, newHeight = width;
+                const auto profiles = dom.elementsByTagName("profile");
+                if (profiles.isEmpty())
+                    return failure(QStringLiteral("The project file has no video mode."));
+                for (int i = 0; i < profiles.size(); ++i) {
+                    auto profile = profiles.at(i).toElement();
+                    profile.setAttribute("width", newWidth);
+                    profile.setAttribute("height", newHeight);
+                    profile.setAttribute("sample_aspect_num", 1);
+                    profile.setAttribute("sample_aspect_den", 1);
+                    const int divisor = std::gcd(newWidth, newHeight);
+                    profile.setAttribute("display_aspect_num", newWidth / divisor);
+                    profile.setAttribute("display_aspect_den", newHeight / divisor);
+                    profile
+                        .setAttribute("description",
+                                      QStringLiteral("%1x%2 vertical").arg(newWidth).arg(newHeight));
+                }
+                // The clips of the video tracks fill the frame.
+                QSet<QString> videoProducers;
+                const auto playlists = dom.elementsByTagName("playlist");
+                for (int i = 0; i < playlists.size(); ++i) {
+                    const auto playlist = playlists.at(i).toElement();
+                    bool audio = false;
+                    for (auto property = playlist.firstChildElement("property"); !property.isNull();
+                         property = property.nextSiblingElement("property")) {
+                        if (property.attribute("name") == QLatin1String(kAudioTrackProperty)
+                            && property.text() == QLatin1String("1"))
+                            audio = true;
+                    }
+                    if (audio)
+                        continue;
+                    for (auto entry = playlist.firstChildElement("entry"); !entry.isNull();
+                         entry = entry.nextSiblingElement("entry"))
+                        videoProducers.insert(entry.attribute("producer"));
+                }
+                auto property = [&dom](const QString &name, const QString &value) {
+                    auto element = dom.createElement("property");
+                    element.setAttribute("name", name);
+                    element.appendChild(dom.createTextNode(value));
+                    return element;
+                };
+                int reframed = 0;
+                for (const char *tag : {"producer", "chain"}) {
+                    const auto elements = dom.elementsByTagName(tag);
+                    for (int i = 0; i < elements.size(); ++i) {
+                        auto element = elements.at(i).toElement();
+                        if (!videoProducers.contains(element.attribute("id")))
+                            continue;
+                        QHash<QString, QString> properties;
+                        for (auto child = element.firstChildElement("property"); !child.isNull();
+                             child = child.nextSiblingElement("property"))
+                            properties.insert(child.attribute("name"), child.text());
+                        if (properties.value("mlt_service") == QLatin1String("color"))
+                            continue; // titles and backgrounds already fill the frame
+                        // The clip reaches the filter fitted into the vertical frame (with
+                        // bars): enlarge it until the picture covers the frame, centered.
+                        double aspect = double(width) / height;
+                        const double mediaWidth = properties.value("meta.media.width").toDouble();
+                        const double mediaHeight = properties.value("meta.media.height").toDouble();
+                        if (mediaWidth > 0 && mediaHeight > 0) {
+                            const double num
+                                = properties.value("meta.media.sample_aspect_num").toDouble();
+                            const double den
+                                = properties.value("meta.media.sample_aspect_den").toDouble();
+                            aspect = mediaWidth * (num > 0 && den > 0 ? num / den : 1.0)
+                                     / mediaHeight;
+                        }
+                        double fitWidth = newWidth, fitHeight = newWidth / aspect;
+                        if (fitHeight > newHeight) {
+                            fitHeight = newHeight;
+                            fitWidth = newHeight * aspect;
+                        }
+                        const double scale = qMax(newWidth / fitWidth, newHeight / fitHeight);
+                        const double rectWidth = newWidth * scale, rectHeight = newHeight * scale;
+                        const auto rect = QStringLiteral("%1 %2 %3 %4 1")
+                                              .arg(round3((newWidth - rectWidth) / 2.0))
+                                              .arg(round3((newHeight - rectHeight) / 2.0))
+                                              .arg(round3(rectWidth))
+                                              .arg(round3(rectHeight));
+                        auto filter = dom.createElement("filter");
+                        filter.appendChild(property("mlt_service", "affine"));
+                        filter.appendChild(property(kShotcutFilterProperty, "affineSizePosition"));
+                        filter.appendChild(property("transition.fill", "0"));
+                        filter.appendChild(property("transition.distort", "1"));
+                        filter.appendChild(property("transition.rect", rect));
+                        filter.appendChild(property("transition.valign", "middle"));
+                        filter.appendChild(property("transition.halign", "center"));
+                        filter.appendChild(property("transition.threads", "0"));
+                        element.appendChild(filter);
+                        ++reframed;
+                    }
+                }
+                QFile out(target);
+                if (!out.open(QIODevice::WriteOnly))
+                    return failure(
+                        QStringLiteral("Cannot write %1.").arg(QDir::toNativeSeparators(target)));
+                out.write(dom.toByteArray(2));
+                out.close();
+                MAIN.open(target);
+                if (QFileInfo(MAIN.fileName()).absoluteFilePath()
+                    != QFileInfo(target).absoluteFilePath())
+                    return failure(QStringLiteral("Shotcut could not open %1.")
+                                       .arg(QDir::toNativeSeparators(target)));
+                return Mcp::ToolResult::success(
+                    QJsonObject{{"file", QDir::toNativeSeparators(target)},
+                                {"original", QDir::toNativeSeparators(current.absoluteFilePath())},
+                                {"size", QStringLiteral("%1x%2").arg(newWidth).arg(newHeight)},
+                                {"clips_reframed", reframed},
+                                {"next",
+                                 QStringLiteral("Check it with render_preview; export with the "
+                                                "same profiles (the size follows the shape).")}});
+            });
+        });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -3450,7 +4233,10 @@ QString AiTools::instructions()
         "a whole edit, prefer one EditPlan: apply_edit_plan (with dry_run first to check it) "
         "places clips, crossfades, fades, volume, filters, texts, markers and the export in "
         "one call and one undo step, and export_edit_plan gives the current edit as a plan "
-        "to change and apply again.\n\n"
+        "to change and apply again. Before saying that a video is done, check it with "
+        "review_timeline and look at it with render_preview. add_subtitles burns in "
+        "subtitles with a style (classic, bold, boxed or minimal, like titles) and "
+        "reframe_vertical makes a 9:16 copy for reels.\n\n"
         "The user may never have edited a video. Answer in the user's language, in plain "
         "words, and explain any editing term that you use. Look at the material before "
         "editing (with the shotcut-analysis server when it is connected). Before a big "

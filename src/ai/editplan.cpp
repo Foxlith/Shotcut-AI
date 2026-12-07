@@ -365,8 +365,7 @@ void parseText(
     item.isText = true;
     check.checkKeys(json,
                     where,
-                    {"text", "start", "end", "duration", "position", "color", "background"},
-                    {{"style", "texts take position, color and background in EditPlan v1."}});
+                    {"text", "start", "end", "duration", "position", "color", "background", "style"});
     item.text = json.value("text").toString();
     if (item.text.trimmed().isEmpty()) {
         check.fail(where + ".text", "the text is empty.");
@@ -408,11 +407,15 @@ void parseText(
     item.position = json.value("position").toString(QStringLiteral("center"));
     if (!QStringList{"top", "center", "bottom"}.contains(item.position))
         check.fail(where + ".position", "use top, center or bottom.");
-    item.color = json.value("color").toString(QStringLiteral("#FFFFFF"));
-    if (!isColor(item.color))
+    item.color = json.value("color").toString();
+    if (json.contains("color") && !isColor(item.color))
         check.fail(where + ".color", "use a color such as #FFFFFF.");
     if (json.contains("background"))
-        check.boolean(json, "background", where, item.background);
+        item.hasBackground = check.boolean(json, "background", where, item.background);
+    item.style = json.value("style").toString(QStringLiteral("classic"));
+    if (!context.textStyles.isEmpty() && !context.textStyles.contains(item.style))
+        check.fail(where + ".style",
+                   QStringLiteral("use %1.").arg(context.textStyles.join(QStringLiteral(", "))));
 }
 
 } // namespace
@@ -772,7 +775,8 @@ QJsonObject schema()
             "text": {"type": "string"},
             "end": {"type": ["number", "string"]},
             "position": {"type": "string", "enum": ["top", "center", "bottom"]},
-            "color": {"type": "string"}, "background": {"type": "boolean"}}}}},
+            "color": {"type": "string"}, "background": {"type": "boolean"},
+            "style": {"type": "string", "enum": ["classic", "bold", "boxed", "minimal"]}}}}},
       "required": ["type", "items"]}},
     "markers": {"type": "array", "items": {"type": "object",
       "properties": {"time": {"type": ["number", "string"]}, "end": {"type": ["number", "string"]},

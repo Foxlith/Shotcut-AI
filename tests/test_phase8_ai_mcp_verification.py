@@ -65,16 +65,19 @@ TOOLS = [
     "add_marker", "list_markers",
     # Stage 4: a whole edit as one EditPlan.
     "apply_edit_plan", "export_edit_plan",
+    # Stage 6: review, subtitles and vertical video.
+    "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
 ]
 READ_ONLY_TOOLS = {"get_state", "get_timeline", "get_playlist", "get_frame", "list_actions",
                    "list_filters", "get_clip_filters", "get_jobs", "list_markers",
-                   "export_edit_plan"}
+                   "export_edit_plan", "render_preview", "review_timeline"}
 # Tools that change the project: one undo step each.
 UNDOABLE_TOOLS = {"run_action", "add_to_playlist", "append_clip", "insert_clip",
                   "overwrite_clip", "split_clip", "remove_clip", "move_clip", "trim_clip",
                   "set_fade", "add_track", "set_track", "add_filter", "set_filter_param",
                   "set_filter_enabled", "remove_filter", "add_transition", "add_title",
-                  "set_volume", "normalize_audio", "add_marker", "apply_edit_plan"}
+                  "set_volume", "normalize_audio", "add_marker", "apply_edit_plan",
+                  "add_subtitles"}
 
 
 def read(path):
@@ -281,7 +284,7 @@ class TestPhase8Server(CodeTestCase):
     def test_t1_tools_are_registered(self):
         sources = tool_sources(self.tools)
         self.assertEqual(sorted(sources), sorted(TOOLS))
-        self.assertEqual(len(TOOLS), 43)
+        self.assertEqual(len(TOOLS), 47)
 
     def test_t1_schemas_are_valid_json_that_refuse_unknown_arguments(self):
         body = block(self.tools, "void AiTools::registerTools(Mcp::Server &server)")
@@ -359,7 +362,8 @@ class TestPhase8Server(CodeTestCase):
             with self.subTest(tool=name):
                 self.assertIn(code, sources[name])
         # Both go through the same code as the Filters panel.
-        self.assertIn("int row = model->add(meta);", block(self.tools, "int addClipFilter("))
+        self.assertIn("return addLoadedFilter(meta, parameters, error);", block(self.tools, "int addClipFilter("))
+        self.assertIn("int row = model->add(meta);", block(self.tools, "int addLoadedFilter(QmlMetadata *meta, const QJsonObject &parameters, QString &error)\n{"))
         self.assertIn("filter->startUndoParameterCommand(description);",
                       block(self.tools, "bool setFilterParameters("))
         self.assertIn("void flushSelection();", read(TIMELINEDOCK_H))

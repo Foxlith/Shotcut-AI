@@ -227,7 +227,7 @@ usa.
 - [x] **3.2** **Transiciones** entre clips: fundido cruzado, barrido y corte seco, con duración.
 - [x] **3.3** **Textos y títulos** con estilo: fuente, tamaño, color, posición, fondo, animación de
       entrada y salida.
-- [ ] **3.4** **Subtítulos** a partir de la transcripción (Fase 1.5), con estilos (clásico, "reel"
+- [x] **3.4** **Subtítulos** a partir de la transcripción (Fase 1.5), con estilos (clásico, "reel"
       con palabra resaltada).
 - [x] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
       normalización a −14 LUFS para redes.
@@ -239,40 +239,46 @@ usa.
 
 ### Fase 4 — Bucle de revisión: la IA verifica su trabajo
 
-- [ ] **4.1** `render_preview(range?)`: borrador rápido en baja resolución de todo o de un tramo.
-- [ ] **4.2** `review_timeline()`: hoja de miniaturas de la línea de tiempo con los puntos de corte
+- [x] **4.1** `render_preview(range?)`: borrador rápido en baja resolución de todo o de un tramo.
+- [x] **4.2** `review_timeline()`: hoja de miniaturas de la línea de tiempo con los puntos de corte
       marcados, más un informe de audio (silencios inesperados, saturación, niveles).
-- [ ] **4.3** Lista de comprobación automática: sin huecos negros no deseados, sin clips
+- [x] **4.3** Lista de comprobación automática: sin huecos negros no deseados, sin clips
       superpuestos por error, textos dentro de la zona segura, duración objetivo cumplida y audio
       sin saturar.
-- [ ] **4.4** Flujo en el Skill: *planificar → aplicar → previsualizar → revisar → corregir* (máximo
+- [x] **4.4** Flujo en el Skill: *planificar → aplicar → previsualizar → revisar → corregir* (máximo
       N iteraciones) → entregar.
+
+- **Hecho en la Etapa 6 (dic. 2026):**
+  - 3.4 y 4.x: `add_subtitles`, `render_preview` (hoja de contactos, y borrador con `export_video draft`) y `review_timeline` (negros, cortes de un instante, textos cortos o a la vez, audio y final, más una lista de comprobación);
+  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada; seguir al sujeto y el Ken Burns siguen pendientes.
 
 ### Fase 5 — Del texto al vídeo: guion, escenas y estilos
 
-- [ ] **5.1** Formato de **Brief** (lo que escribe el usuario): objetivo, público, duración, formato,
+- [x] **5.1** Formato de **Brief** (lo que escribe el usuario): objetivo, público, duración, formato,
       tono, guion o escenas, material disponible y restricciones. Ver [sección 6](#6-borrador-del-formato-brief).
-- [ ] **5.2** **Skill `editor-video`** para Claude Code (`SKILL.md`): cómo leer un brief, analizar el
+- [x] **5.2** **Skill `editor-video`** para Claude Code (`SKILL.md`): cómo leer un brief, analizar el
       material, elegir tomas, construir el EditPlan, revisar y entregar. Incluye reglas de oficio
       (ver [sección 7](#7-reglas-de-oficio-para-el-skill)).
-- [ ] **5.3** **Estilos** como archivos reutilizables (`estilos/*.json` + descripción): `reel_dinamico`,
+- [x] **5.3** **Estilos** como archivos reutilizables (`estilos/*.json` + descripción): `reel_dinamico`,
       `vlog`, `tutorial`, `entrevista`, `trailer`, `corporativo`. Cada uno define ritmo, transiciones,
       tipografía, subtítulos y tratamiento de audio.
 - [ ] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
       los clips que mejor encajan con cada escena, usando transcripción y descripciones visuales.
 - [ ] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
       imágenes o vídeo generados. Cada generador como un MCP aparte y sustituible.
-- [ ] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
+- [x] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
       comando.
+
+- **Hecho:** 5.1 (`ai/plugin/skills/editor-video/brief.md`), 5.2 (Skill), 5.3 (6 estilos en `estilos/`) y 5.6 (plugin `ai/plugin` y `.claude-plugin/marketplace.json`). Pendientes: 5.4 y 5.5.
 
 ### Fase 6 — Calidad y evaluación
 
-- [ ] **6.1** Conjunto de **15–20 encargos de prueba** en `evals/` (brief + material + criterios de
+- [x] **6.1** Conjunto de **15–20 encargos de prueba** en `evals/` (brief + material + criterios de
       éxito).
-- [ ] **6.2** Script que ejecuta los encargos y guarda los resultados (plan, render y tiempo).
-- [ ] **6.3** Rúbrica de puntuación: cumple la duración, respeta el guion, cortes limpios, audio
+- [x] **6.2** Script que ejecuta los encargos y guarda los resultados (plan, render y tiempo).
+- [x] **6.3** Rúbrica de puntuación: cumple la duración, respeta el guion, cortes limpios, audio
       correcto, subtítulos sincronizados y estética del estilo.
-- [ ] **6.4** Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
+- [ ] **6.4** (Herramienta lista: `--grade` puntúa el plan de cualquier IA y `run_ai_evals.py` ejecuta los encargos con Claude; falta probarlo con otras IAs.) Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
       solo modelo.
 
 ---

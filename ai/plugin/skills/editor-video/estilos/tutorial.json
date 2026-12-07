@@ -1,0 +1,36 @@
+{
+  "id": "tutorial",
+  "nombre": "Tutorial",
+  "descripcion": "Claro y pausado; cada paso se ve y se lee.",
+  "formato": "16:9",
+  "duracion_s": [
+    120,
+    900
+  ],
+  "plano_s": [
+    4,
+    10
+  ],
+  "cortar_al_pulso": false,
+  "transiciones": {
+    "por_defecto": "cut",
+    "crossfade_s": 0.3
+  },
+  "textos": {
+    "style": "boxed",
+    "position": "top"
+  },
+  "subtitulos": {
+    "usar": true,
+    "style": "boxed",
+    "position": "bottom",
+    "words_per_item": 0
+  },
+  "audio": {
+    "voz_lufs": -14,
+    "musica_db": -20,
+    "fade_out_s": 1.5
+  },
+  "final": "Resumen de los pasos en texto.",
+  "export": "youtube_1080p"
+}

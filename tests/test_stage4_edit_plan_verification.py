@@ -147,7 +147,7 @@ class TestR1Redo(unittest.TestCase):
         self.assertIn("dynamic_cast<Filter::UndoParameterCommand *>(", parameters)
         self.assertIn("command->update(it.key());", parameters)
         self.assertIn("filter->startUndoTracking();", parameters)
-        add = function(source, "int addClipFilter(")
+        add = function(source, "int addLoadedFilter(QmlMetadata *meta, const QJsonObject &parameters, QString &error)\n{")
         self.assertIn("!before.contains(serviceAt(i))", add)
         self.assertIn("const int row = addClipFilter(track,", tool(source, "add_filter"))
 
@@ -159,9 +159,10 @@ class TestV1Evals(unittest.TestCase):
         for task in tasks:
             with self.subTest(task=task["id"]):
                 self.assertEqual(task["plan"]["version"], 1)
-                self.assertTrue(task["clip_by_clip"])
                 self.assertTrue(task["checks"])
                 self.assertTrue(task["request"])
+        # At least five can be compared with the same edit made clip by clip.
+        self.assertGreaterEqual(sum(1 for task in tasks if task.get("clip_by_clip")), 5)
         kinds = {check["type"] for task in tasks for check in task["checks"]}
         self.assertTrue({"duration", "clips", "crossfades", "text", "music", "segments",
                          "markers", "fades", "export_done"} <= kinds)

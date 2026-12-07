@@ -274,11 +274,12 @@ La primera release se publicará al fusionar este trabajo en `master`. Desde esa
 
 ### Etapa 6 — Revisión, estilos y calidad (L), Entregas 4–6
 
-- [ ] Bucle de revisión (`render_preview`, `review_timeline`, lista de comprobación).
-- [ ] Subtítulos con estilos.
-- [ ] Reencuadre a 9:16.
-- [ ] Skill `editor-video` y estilos.
-- [ ] Conjunto completo de *evals* con rúbrica.
+- [x] Bucle de revisión (`render_preview`, `review_timeline`, lista de comprobación). Además, `get_frame` justo después de `seek` ya da el fotograma nuevo.
+- [x] Subtítulos con estilos (`add_subtitles`; estilos `classic`, `bold`, `boxed` y `minimal`, compartidos con `add_title` y el EditPlan).
+- [x] Reencuadre a 9:16 (`reframe_vertical`: copia vertical centrada; seguir al sujeto queda pendiente).
+- [x] Skill `editor-video` y estilos (`ai/plugin`: Skill, *brief*, 6 estilos y plugin de Claude Code).
+- [x] Conjunto completo de *evals* con rúbrica (15 encargos, `ai/evals/RUBRICA.md` y `scripts/run_ai_evals.py`, que hace que Claude los ejecute solo).
+- **Falta (Fox):** ejecutar `run_ai_evals.py` con una clave real, con y sin `--without-plan`, para medir si el plan edita mejor con un modelo de verdad.
 
 ### Siempre, en paralelo
 

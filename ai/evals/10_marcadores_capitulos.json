@@ -1,0 +1,57 @@
+{
+  "id": "marcadores_capitulos",
+  "title": "Capítulos con marcadores",
+  "request": "Monta long.mp4 entero y marca tres capítulos: «Intro» al principio, «Desarrollo» en el segundo 6 y «Cierre» en el 15.",
+  "plan": {
+    "version": 1,
+    "mode": "replace",
+    "media": {
+      "l": {
+        "path": "${media}/long.mp4"
+      }
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "items": [
+          {
+            "media": "l"
+          }
+        ]
+      }
+    ],
+    "markers": [
+      {
+        "time": 0,
+        "text": "Intro"
+      },
+      {
+        "time": 6,
+        "text": "Desarrollo"
+      },
+      {
+        "time": 15,
+        "text": "Cierre"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "markers",
+      "min": 3,
+      "near": 6,
+      "tolerance": 0.1
+    },
+    {
+      "type": "markers",
+      "min": 3,
+      "near": 15,
+      "tolerance": 0.1
+    },
+    {
+      "type": "duration",
+      "min": 19.9,
+      "max": 20.1
+    }
+  ]
+}

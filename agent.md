@@ -627,6 +627,39 @@
   - **Pendiente (Fox):** probar con una clave real de Claude y con un modelo local descargado.
   - `ctest` 12/12. `--fast`: **887/887 (exit 0)**. clang-format-14 limpio.
 
+- **Etapa 6 del análisis: revisión, estilos y calidad (`src/ai/aitools.cpp`, `src/ai/editplan.*`, `src/videowidget.*`, `src/models/subtitlesmodel.*`, `ai/plugin/**` y `.claude-plugin/marketplace.json` (nuevos), `ai/evals/06–15*.json` y `ai/evals/RUBRICA.md` (nuevos), `scripts/run_ai_evals.py` (nuevo), `scripts/run_edit_plan_evals.py`, `tests/live_mcp_smoke.py`, `tests/test_stage6_review_style_verification.py` (nuevo), tests de fases 8 y Etapa 4, `docs/*`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **Bucle de revisión:**
+    - `render_preview`: hoja de contactos con N fotogramas de todo el montaje, cada uno con su tiempo, en una sola imagen;
+    - `review_timeline`:
+      - errores: tramos en negro;
+      - avisos: cortes de menos de 0,4 s, textos cortos para leerse (≥ 1,5 s y unas 3 palabras/s), sonido tras la imagen, pistas silenciadas u ocultas con clips, ganancia de más de +6 dB;
+      - informes: textos a la vez, música que acaba antes, final sin fundido;
+      - además, la lista de comprobación final;
+    - `get_frame` justo tras `seek` ya da el fotograma pedido: espera al visor (`VideoWidget::imagePosition()`) o lo renderiza en la posición del productor.
+  - **Estilos de texto** `classic`, `bold`, `boxed` y `minimal`, compartidos por `add_title` (`style`), los textos del EditPlan (`style`, que se exporta gracias a `shotcut:aiStyle`) y los subtítulos. Un `color` o un `background` indicados mandan sobre el estilo.
+  - **`add_subtitles`:** una pista de subtítulos nueva (`importSubtitlesToNewTrack`, que se deshace) y el filtro *Quemar subtítulos* en la salida (`addOutputFilter`).
+    - Acepta los segmentos de `transcribe`; `words_per_item` los parte en trozos al estilo de los *reels*.
+    - Arreglo: el modelo escribía en el filtro `subtitle_feed` con 500 ms de retraso, así que una exportación o una vista inmediata salía sin subtítulos. `SubtitlesModel::commitPendingChanges()` vuelca lo pendiente antes de renderizar y de exportar.
+  - **`reframe_vertical`:** copia 9:16 del proyecto **guardado**, en su misma carpeta, y la abre; el original no se toca.
+    - Cada clip lleva *Tamaño, posición y rotación* con un rectángulo calculado a partir de `meta.media.width/height`.
+    - El modo «rellenar» no sirve aquí porque el clip llega ya encajado al cuadro, como comprobé en la app.
+    - Verificado: exportación de 360×640 que llena el cuadro.
+  - **Skill y estilos (`ai/plugin`):**
+    - `skills/editor-video/SKILL.md`: flujo encargo → análisis → plan en 3–5 puntos → EditPlan con `dry_run` → `review_timeline` + `render_preview` → exportar, con las reglas de oficio del roadmap §7;
+    - `brief.md`;
+    - 6 estilos JSON: `reel_dinamico`, `vlog`, `tutorial`, `entrevista`, `trailer` y `corporativo`;
+    - plugin de Claude Code (`.claude-plugin/plugin.json`, `.mcp.json`) y `marketplace.json` en la raíz.
+  - **Evals:**
+    - 15 encargos (10 nuevos: música con fundidos, título de *reel*, fundidos de entrada y salida, tres clips con fundidos, capítulos, brillo, sonoridad, recortar bordes, sin negros, foto de portada);
+    - comprobaciones nuevas (filtros, sonoridad, estilo del texto, herramienta de solo lectura) y `--save-dir`;
+    - `RUBRICA.md` (6 criterios de 0 a 2);
+    - `scripts/run_ai_evals.py`: Claude (SDK oficial, `claude-opus-5-5`, *streaming*, caché, la Skill como instrucciones) ejecuta los encargos solo por MCP; `--without-plan` compara editando clip a clip. Probado con un Claude simulado: 15/15, y `--without-plan` puntúa el fallo.
+    - Con los planes de referencia: **15/15**.
+  - **Pruebas:** `live_mcp_smoke.py` añade revisión, hoja de contactos, subtítulos y el rechazo de `reframe_vertical` sin guardar (47 herramientas).
+  - **Pendiente:** seguir al sujeto en el 9:16; velocidad (3.6), color (3.8), asignación de escenas (5.4) y generar recursos (5.5); 6.4 con otras IAs; ejecutar `run_ai_evals.py` con una clave real (Fox).
+  - **Para revisar aparte:** al cancelar el diálogo «Hay archivos perdidos» mientras `open_project` de la IA esperaba, la app se cerró (lo provoqué con un proyecto copiado a otra carpeta).
+  - `ctest` 12/12. `--fast`: **896/896 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -653,7 +686,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 887 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 896 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

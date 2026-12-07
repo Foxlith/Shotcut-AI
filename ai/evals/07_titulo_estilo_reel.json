@@ -1,0 +1,62 @@
+{
+  "id": "titulo_estilo_reel",
+  "title": "Título de reel y rótulo",
+  "request": "Monta clip_b y pon «¡Mira esto!» grande en el centro los 2 primeros segundos con estilo de reel, y un rótulo «@shotcut.ai» abajo en una caja los últimos 3.",
+  "plan": {
+    "version": 1,
+    "mode": "replace",
+    "media": {
+      "b": {
+        "path": "${media}/clip_b.mp4"
+      }
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "items": [
+          {
+            "media": "b"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "items": [
+          {
+            "text": "¡Mira esto!",
+            "start": 0,
+            "duration": 2,
+            "position": "center",
+            "style": "bold"
+          },
+          {
+            "text": "@shotcut.ai",
+            "start": 5,
+            "end": 8,
+            "position": "bottom",
+            "style": "boxed"
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "text",
+      "contains": "¡Mira esto!",
+      "start_max": 0.1,
+      "style": "bold"
+    },
+    {
+      "type": "text",
+      "contains": "@shotcut.ai",
+      "start_min": 4.9,
+      "style": "boxed"
+    },
+    {
+      "type": "duration",
+      "min": 7.9,
+      "max": 8.1
+    }
+  ]
+}

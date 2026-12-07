@@ -1,0 +1,54 @@
+{
+  "id": "musica_con_fundidos",
+  "title": "Música sola con fundidos",
+  "request": "Pon music.mp3 durante 10 segundos, con un fundido de entrada de 1 segundo y de salida de 3, a −6 dB.",
+  "plan": {
+    "version": 1,
+    "mode": "replace",
+    "media": {
+      "m": {
+        "path": "${media}/music.mp3"
+      },
+      "a": {
+        "path": "${media}/clip_a.mp4"
+      }
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "items": [
+          {
+            "media": "a",
+            "out": 6
+          },
+          {
+            "media": "a",
+            "in": 0,
+            "out": 4
+          }
+        ]
+      },
+      {
+        "type": "audio",
+        "items": [
+          {
+            "media": "m",
+            "out": 10,
+            "fade_in": 1,
+            "fade_out": 3,
+            "volume_db": -6
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "music",
+      "volume_db_max": -5.9,
+      "fade_out_min": 2.95,
+      "ends_near": 10,
+      "tolerance": 0.1
+    }
+  ]
+}
