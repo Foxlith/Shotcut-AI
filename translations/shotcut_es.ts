@@ -25137,6 +25137,10 @@ Haga clic para seleccionar, arrastre para cambiar la posición</translation>
         <translation>Analizando los medios: %1...</translation>
     </message>
     <message>
+        <source>Making it: %1...</source>
+        <translation>Creándolo: %1...</translation>
+    </message>
+    <message>
         <source>Starting the media analysis...</source>
         <translation>Arrancando el análisis de medios...</translation>
     </message>

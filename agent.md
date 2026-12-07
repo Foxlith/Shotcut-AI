@@ -730,7 +730,7 @@
     - `list_voices` y `check_setup`; nunca sobrescribe;
     - se instala en `share/shotcut/mcp`, va en las configuraciones de los 4 clientes (`Mcp::generatorsPath`) y *Conectar con Claude* lo añade;
     - `tests/live_generate_smoke.py`: en el CI de Windows con la voz real (`--require-voice`) y en Linux con `tests/media/fake_tts.py`;
-    - el chat de la app aún no lo arranca (solo el análisis).
+    - el chat de la app lo arranca con el análisis (solo con Claude): herramientas `generate_*` (para no chocar con `check_setup`), su propio `StdioMcpClient` y `finishServerTool()` común. Probado con el Claude simulado: «pon música animada debajo» → `generate_background_music` → plan con esa música en A1.
   - **6.4, herramienta:** `run_ai_evals.py --provider openai` (`--base-url` y `--api-key-env`).
     - Usa *chat completions* con `tools`, sin SDK.
     - No ejecuta nada si el turno se corta (`length` o `content_filter`).
@@ -743,10 +743,9 @@
     - `live_analysis_smoke.py` con `match_script`.
     - Verificado exportando: con `follow`, el sujeto va del 0,50 al 0,62 del ancho y sigue centrado tras el corte; la versión estática lo pierde.
   - **Pendiente:**
-    - generadores en el chat de la app;
     - 6.4 con otras IAs;
     - `run_ai_evals.py` con una clave real (Fox).
-  - `ctest` 13/13. `--fast`: **920/920 (exit 0)**. clang-format-14 limpio.
+  - `ctest` 13/13. `--fast`: **921/921 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -774,7 +773,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 920 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 921 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

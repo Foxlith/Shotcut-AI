@@ -187,6 +187,18 @@ class TestG1Generators(unittest.TestCase):
         self.assertIn("tests/live_generate_smoke.py", linux)
         self.assertIn("- [x] **5.5**", read(PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"))
 
+    def test_in_the_chat(self):
+        dock = flat(read(SRC / "docks" / "coproducerdock.cpp"))
+        self.assertIn("const auto generators = Mcp::generatorsPath(script);", dock)
+        self.assertIn('tool.name = QStringLiteral("generate_") + tool.name;', dock)
+        self.assertIn("m_generators->callTool(m_generatorNames.value(m_activeToolCall.name), "
+                      "arguments)", dock)
+        self.assertIn("m_chatTools = m_mcpTools + editToolDefinitions() + analysis + generators;",
+                      dock)
+        self.assertIn("<source>Making it: %1...</source>\n        "
+                      "<translation>Creándolo: %1...</translation>",
+                      read(PROJECT_ROOT / "translations" / "shotcut_es.ts"))
+
 
 class TestO1OtherAIs(unittest.TestCase):
     def test_openai_compatible_runner(self):

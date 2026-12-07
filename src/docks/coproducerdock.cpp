@@ -31,6 +31,7 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -258,6 +259,8 @@ void CoproducerDock::shutdown()
     unloadProvider();
     if (m_analysis)
         m_analysis->stop();
+    if (m_generators)
+        m_generators->stop();
 }
 
 QVariantList CoproducerDock::transcript() const
@@ -365,6 +368,7 @@ void CoproducerDock::cancelRequest()
     m_queuedToolCalls.clear();
     m_activeToolCall = Coproducer::ToolCall();
     m_activeAnalysisCall = -1;
+    m_activeGeneratorCall = -1;
     m_sendWhenAnalysisReady = false;
     m_mcpClient->cancelAll();
     m_initializeRequestId = 0;
@@ -619,6 +623,13 @@ void CoproducerDock::runNextToolCall()
                                                     arguments);
         return;
     }
+    if (m_generatorNames.contains(m_activeToolCall.name) && m_generators) {
+        setStatusBase(tr("Making it: %1...").arg(m_activeToolCall.name));
+        const auto arguments = QJsonDocument::fromJson(m_activeToolCall.arguments.toUtf8()).object();
+        m_activeGeneratorCall = m_generators->callTool(m_generatorNames.value(m_activeToolCall.name),
+                                                       arguments);
+        return;
+    }
     const QJsonObject args = QJsonDocument::fromJson(m_activeToolCall.arguments.toUtf8()).object();
     if (m_activeToolCall.name == kForumSearchToolName
         || m_activeToolCall.name == kDocumentationSearchToolName) {
@@ -706,6 +717,44 @@ void CoproducerDock::ensureAnalysisServer()
         setStatusBase(tr("Starting the media analysis..."));
         m_analysis->start(AIAgentServer::pythonPath(), {script});
     }
+    // The generators come next to it (roadmap 5.5).
+    const auto generators = Mcp::generatorsPath(script);
+    if (generators.isEmpty() || !QFileInfo::exists(generators))
+        return;
+    if (!m_generators) {
+        m_generators = new Coproducer::StdioMcpClient(this);
+        auto resume = [this]() {
+            if (m_sendWhenAnalysisReady && m_busy && m_toolSearchActive)
+                sendWithTools();
+        };
+        connect(m_generators, &Coproducer::StdioMcpClient::ready, this, resume);
+        connect(m_generators, &Coproducer::StdioMcpClient::failed, this, resume);
+        connect(m_generators,
+                &Coproducer::StdioMcpClient::toolFinished,
+                this,
+                [this](int id, const QJsonObject &result, const QString &error) {
+                    if (id != m_activeGeneratorCall || !m_busy || !m_toolSearchActive)
+                        return;
+                    m_activeGeneratorCall = -1;
+                    finishServerTool(result, error);
+                });
+    }
+    if (m_generators->state() == Coproducer::StdioMcpClient::State::Off)
+        m_generators->start(AIAgentServer::pythonPath(), {generators});
+}
+
+QList<Coproducer::ToolDefinition> CoproducerDock::generatorToolDefinitions() const
+{
+    QList<Coproducer::ToolDefinition> tools;
+    if (!m_generators || m_generators->state() != Coproducer::StdioMcpClient::State::Ready
+        || Settings.coproducerProvider() != QStringLiteral("claude"))
+        return tools;
+    for (auto tool : m_generators->tools()) {
+        // check_setup is also a tool of the analysis server.
+        tool.name = QStringLiteral("generate_") + tool.name;
+        tools.append(tool);
+    }
+    return tools;
 }
 
 QList<Coproducer::ToolDefinition> CoproducerDock::analysisToolDefinitions() const
@@ -725,7 +774,8 @@ QList<Coproducer::ToolDefinition> CoproducerDock::analysisToolDefinitions() cons
 
 void CoproducerDock::sendWithTools()
 {
-    if (m_analysis && m_analysis->state() == Coproducer::StdioMcpClient::State::Starting) {
+    if ((m_analysis && m_analysis->state() == Coproducer::StdioMcpClient::State::Starting)
+        || (m_generators && m_generators->state() == Coproducer::StdioMcpClient::State::Starting)) {
         m_sendWhenAnalysisReady = true;
         return;
     }
@@ -735,7 +785,11 @@ void CoproducerDock::sendWithTools()
     const auto serverTools = m_analysis ? m_analysis->tools() : QList<Coproducer::ToolDefinition>();
     for (int i = 0; i < analysis.size(); ++i)
         m_analysisNames.insert(analysis.at(i).name, serverTools.at(i).name);
-    m_chatTools = m_mcpTools + editToolDefinitions() + analysis;
+    const auto generators = generatorToolDefinitions();
+    m_generatorNames.clear();
+    for (const auto &tool : generators)
+        m_generatorNames.insert(tool.name, tool.name.mid(int(qstrlen("generate_"))));
+    m_chatTools = m_mcpTools + editToolDefinitions() + analysis + generators;
     setStatusBase(tr("Thinking..."));
     m_provider->setTools(m_chatTools);
     m_provider->sendMessage(m_toolPayload);
@@ -746,6 +800,11 @@ void CoproducerDock::onAnalysisToolFinished(int id, const QJsonObject &result, c
     if (id != m_activeAnalysisCall || !m_busy || !m_toolSearchActive)
         return;
     m_activeAnalysisCall = -1;
+    finishServerTool(result, error);
+}
+
+void CoproducerDock::finishServerTool(const QJsonObject &result, const QString &error)
+{
     if (!error.isEmpty()) {
         finishToolCall(error, QJsonArray(), true);
         return;

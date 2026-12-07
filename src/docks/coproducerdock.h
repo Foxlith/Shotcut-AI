@@ -112,6 +112,9 @@ private:
     void ensureAnalysisServer();
     QList<Coproducer::ToolDefinition> analysisToolDefinitions() const;
     void onAnalysisToolFinished(int id, const QJsonObject &result, const QString &error);
+    /// The tools of shotcut-generate (voice-overs and music), named generate_*.
+    QList<Coproducer::ToolDefinition> generatorToolDefinitions() const;
+    void finishServerTool(const QJsonObject &result, const QString &error);
     QList<Coproducer::ToolDefinition> editToolDefinitions() const;
     int maxToolRounds() const;
     void onForumToolResults(const QList<Shotcut::Mcp::ForumSource> &sources, const QString &error);
@@ -151,6 +154,10 @@ private:
     QHash<QString, QString> m_analysisNames;
     bool m_sendWhenAnalysisReady = false;
     int m_activeAnalysisCall = -1;
+    // The generators of shotcut-generate (roadmap 5.5), started with the analysis server.
+    Coproducer::StdioMcpClient *m_generators = nullptr;
+    QHash<QString, QString> m_generatorNames;
+    int m_activeGeneratorCall = -1;
     quint64 m_initializeRequestId = 0;
     quint64 m_toolListRequestId = 0;
     quint64 m_activeMcpRequestId = 0;
