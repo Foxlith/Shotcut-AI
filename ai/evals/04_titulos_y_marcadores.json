@@ -1,0 +1,28 @@
+{
+  "id": "titulos_y_marcadores",
+  "title": "Títulos de entrada y salida y un marcador",
+  "request": "Monta clip_a y clip_b; pon «Bienvenidos» arriba los primeros 2 segundos, «Gracias por ver» abajo los últimos 2 segundos y un marcador donde cambia de clip.",
+  "plan": {
+    "version": 1, "mode": "replace",
+    "media": {"a": {"path": "${media}/clip_a.mp4"}, "b": {"path": "${media}/clip_b.mp4"}},
+    "tracks": [
+      {"type": "video", "items": [{"media": "a"}, {"media": "b"}]},
+      {"type": "text", "items": [
+        {"text": "Bienvenidos", "start": 0, "duration": 2, "position": "top"},
+        {"text": "Gracias por ver", "start": 12, "end": 14, "position": "bottom", "background": true}]}],
+    "markers": [{"time": 6, "text": "cambio de clip"}]
+  },
+  "clip_by_clip": [
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_a.mp4"}},
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_b.mp4", "track": "V1"}},
+    {"tool": "add_title", "arguments": {"text": "Bienvenidos", "start": 0, "duration": 2, "position": "top"}},
+    {"tool": "add_title", "arguments": {"text": "Gracias por ver", "start": 12, "duration": 2, "position": "bottom", "background": true}},
+    {"tool": "add_marker", "arguments": {"time": 6, "text": "cambio de clip"}}
+  ],
+  "checks": [
+    {"type": "duration", "min": 13.9, "max": 14.1},
+    {"type": "text", "contains": "Bienvenidos", "start_max": 0.1},
+    {"type": "text", "contains": "Gracias por ver", "start_min": 11.9},
+    {"type": "markers", "min": 1, "near": 6, "tolerance": 0.1}
+  ]
+}

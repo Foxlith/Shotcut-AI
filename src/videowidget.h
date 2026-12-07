@@ -111,6 +111,8 @@ public:
     }
     QPoint offset() const;
     QImage image() const;
+    /// The position of the frame that image() returns, or -1.
+    int imagePosition() const;
     bool imageIsProxy() const;
     void requestImage();
     bool snapToGrid() const { return m_snapToGrid; }

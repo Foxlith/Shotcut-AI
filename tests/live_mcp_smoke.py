@@ -31,6 +31,17 @@ REQUIRED_TOOLS = {
     "insert_clip", "overwrite_clip", "split_clip", "remove_clip", "move_clip", "trim_clip",
     "set_fade", "add_track", "set_track", "select_clips", "add_filter", "set_filter_param",
     "set_filter_enabled", "remove_filter",
+    # Stage 3: finishing a video.
+    "export_video", "get_jobs", "add_transition", "add_title", "set_volume", "normalize_audio",
+    "add_marker", "list_markers",
+    # Stage 4: a whole edit in one call.
+    "apply_edit_plan", "export_edit_plan",
+    # Stage 6: review, subtitles and vertical video.
+    "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
+    # Stage 7: speed and color.
+    "set_clip_speed", "speed_ramp", "adjust_color",
+    # Stage 8: framing.
+    "ken_burns", "picture_in_picture",
 }
 
 
@@ -202,17 +213,204 @@ def editing_checks(client, media):
                                                       "filter_id": filter_id})
         check(added_filter["filter"]["id"] == filter_id, "add_filter adds %s" % filter_id)
         tool(client, "undo")
+    # Stage 3: the two halves get a crossfade, a title, a volume and a marker; each is one
+    # undo step.
+    tool(client, "add_transition", {"track": track, "clip": 1, "duration": 0.2})
+    check(any(c.get("transition") for c in tool(client, "get_timeline", {"track": track})[0]
+              ["tracks"][0]["clips"]), "add_transition makes a crossfade between the halves")
+    titled, _ = tool(client, "add_title", {"text": "Shotcut AI", "start": 0, "duration": 1,
+                                           "position": "bottom"})
+    check(titled["clip"]["duration"] > 0, "add_title puts a title on track %d" % titled["track"])
+    volume, _ = tool(client, "set_volume", {"track": track, "clip": 0, "gain_db": -6})
+    check(float(volume["filter"]["parameters"]["level"]) == -6, "set_volume sets -6 dB")
+    tool(client, "add_marker", {"time": 0, "text": "start"})
+    markers, _ = tool(client, "list_markers")
+    check(len(markers["markers"]) >= 1, "add_marker and list_markers")
+    jobs, _ = tool(client, "get_jobs")
+    check(isinstance(jobs["jobs"], list), "get_jobs lists %d job(s)" % len(jobs["jobs"]))
+    for _ in range(4):
+        tool(client, "undo")
     tool(client, "seek", {"position": middle, "target": "project"})
     tool(client, "get_frame", {"width": 320})
     state, _ = tool(client, "get_state")
-    check(state["undo"]["undo"].startswith("AI: "), "the last step is named %r"
+    # "AI: ..." in English; translated in other languages ("IA: ..." in Spanish).
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the last step is named %r"
           % state["undo"]["undo"])
+    # Split, append and add to playlist.
     for _ in range(3):
         tool(client, "undo")
     after, _ = tool(client, "get_state")
     check(after["playlist"]["items"] == before["playlist"]["items"]
           and after["timeline"]["tracks"] == before["timeline"]["tracks"],
           "undo returns the playlist and the timeline to the start")
+
+
+def plan_without_ids(plan):
+    """A plan with paths instead of media ids, to compare two exports."""
+    paths = {key: value["path"] for key, value in plan.get("media", {}).items()}
+    copy = json.loads(json.dumps(plan))
+    copy.pop("media", None)
+    for track in copy["tracks"]:
+        for item in track["items"]:
+            if "media" in item:
+                item["media"] = paths[item["media"]]
+    return copy
+
+
+def edit_plan_checks(client, media):
+    """Stage 4: a whole edit as one EditPlan, one undo step, and back as a plan."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace",
+        "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    check(probe.get("valid") and length > 0, "apply_edit_plan dry_run: %s is %.2f s"
+          % (os.path.basename(media), length))
+    after_dry, _ = tool(client, "get_timeline")
+    check(after_dry["tracks"] == before["tracks"], "dry_run changes nothing")
+    half = round(length / 2, 3)
+    plan = {"version": 1, "mode": "replace",
+            "media": {"clip": {"path": path}},
+            "tracks": [
+                {"type": "video", "items": [
+                    {"media": "clip", "in": 0, "out": half, "fade_in": 0.2},
+                    {"media": "clip", "in": half, "out": length,
+                     "transition_in": {"type": "crossfade", "duration": round(min(0.2, half / 4), 3)}}]},
+                {"type": "text", "items": [{"text": "Shotcut AI", "start": 0, "duration": 1,
+                                            "position": "bottom"}]},
+                {"type": "audio", "items": [{"media": "clip", "out": half, "volume_db": -6}]}],
+            "markers": [{"time": half, "text": "middle"}]}
+    wrong, _ = tool(client, "apply_edit_plan", {"plan": dict(plan, tracks=[
+        {"type": "video", "items": [{"media": "clip", "out": length + 60, "fadein": 1}]}])},
+        expect_error=True)
+    check("tracks[0].items[0]" in str(wrong), "a wrong plan is refused with where to fix it")
+    applied, _ = tool(client, "apply_edit_plan", {"plan": plan})
+    codes = [track["code"] for track in applied["timeline"]["tracks"]]
+    check(sorted(codes) == ["A1", "V1", "V2"], "apply_edit_plan builds V1, V2 and A1 (%s)"
+          % ", ".join(codes))
+    exported, _ = tool(client, "export_edit_plan")
+    first = exported["plan"]
+    video = first["tracks"][0]["items"]
+    check(len(video) == 2 and video[1].get("transition_in", {}).get("type") == "crossfade",
+          "export_edit_plan gives back both clips and the crossfade")
+    check(first["tracks"][2]["items"][0].get("volume_db") == -6
+          and first["tracks"][1]["items"][0].get("text") == "Shotcut AI",
+          "export_edit_plan gives back the volume and the text")
+    tool(client, "apply_edit_plan", {"plan": first})
+    again, _ = tool(client, "export_edit_plan")
+    check(plan_without_ids(again["plan"]) == plan_without_ids(first),
+          "applying the exported plan rebuilds the same edit")
+    tool(client, "undo")
+    tool(client, "redo")
+    redone, _ = tool(client, "export_edit_plan")
+    check(plan_without_ids(redone["plan"]) == plan_without_ids(first),
+          "undo and redo keep the plan's values")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the plan is one step named %r"
+          % state["undo"]["undo"])
+    tool(client, "undo")
+    tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "two undo steps return the timeline to the start")
+
+
+def review_checks(client, media):
+    """Stage 6: review the edit, subtitles, and the vertical version's safety."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    third = round(length / 3, 3)
+    # A gap of one third between two pieces: black that the review must find.
+    tool(client, "apply_edit_plan", {"plan": {"version": 1, "mode": "replace", "tracks": [
+        {"type": "video", "items": [{"media": path, "out": third},
+                                    {"media": path, "in": third, "out": 2 * third,
+                                     "start": 2 * third}]},
+        {"type": "text", "items": [{"text": "Shotcut AI", "start": 0, "duration": 2,
+                                    "style": "bold"}]}]}})
+    review, _ = tool(client, "review_timeline")
+    black = [issue for issue in review["issues"] if issue["type"] == "black"]
+    check(black and abs(black[0]["start"] - third) < 0.1,
+          "review_timeline finds the black gap at %.2f s" % third)
+    preview, result = tool(client, "render_preview", {"count": 4})
+    images = [block for block in result["content"] if block["type"] == "image"]
+    check(len(preview["frames"]) == 4 and images
+          and len(base64.b64decode(images[0]["data"])) > 1000,
+          "render_preview returns a contact sheet of 4 frames")
+    added, _ = tool(client, "add_subtitles", {"items": [
+        {"start": 0, "end": third, "text": "uno dos tres cuatro"}],
+        "style": "classic", "words_per_item": 2})
+    check(added["items"] == 2, "add_subtitles splits the text into 2 pieces")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the subtitles are one step")
+    unsaved, _ = tool(client, "reframe_vertical", expect_error=True)
+    check("save" in str(unsaved).lower(), "reframe_vertical asks to save the project first")
+    tool(client, "undo")
+    tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "undo returns the timeline to the start")
+
+
+def speed_color_checks(client, media):
+    """Stage 7: speed, a speed ramp and color, each one step that undo takes back."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    piece = round(min(length, 4.0), 3)
+    # 2 s of the file at 2x and the same at 0.5x: 1 s and 4 s on the timeline.
+    plan, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [
+            {"media": path, "out": piece / 2, "speed": 2},
+            {"media": path, "out": piece / 2, "speed": 0.5, "grade": {"saturation": -100}}]}]}})
+    items = plan["tracks"][0]["items"]
+    check(abs(items[0]["end"] - piece / 4) < 0.08 and abs(items[1]["end"] - piece * 1.25) < 0.08,
+          "a plan with speed: %.2f s at 2x and at 0.5x" % (piece / 2))
+    tool(client, "apply_edit_plan", {"plan": {"version": 1, "mode": "replace", "tracks": [
+        {"type": "video", "items": [{"media": path, "out": piece}, {"media": path, "out": 1}]}]}})
+    faster, _ = tool(client, "set_clip_speed", {"track": "V1", "clip": 0, "speed": 2})
+    check(abs(faster["clip"]["duration"] - piece / 2) < 0.08 and faster["clip"]["speed"] == 2,
+          "set_clip_speed 2 halves the clip and keeps its media")
+    timeline, _ = tool(client, "get_timeline")
+    check(abs(timeline["tracks"][0]["clips"][1]["start"] - faster["clip"]["end"]) < 0.01,
+          "the next clip moves up (ripple)")
+    exported, _ = tool(client, "export_edit_plan")
+    check(exported["plan"]["tracks"][0]["items"][0].get("speed") == 2,
+          "export_edit_plan keeps the speed")
+    tool(client, "undo")
+    ramp, _ = tool(client, "speed_ramp", {"track": "V1", "clip": 0, "points": [
+        {"time": 0, "speed": 1}, {"time": piece / 2, "speed": 0.5}]})
+    check(len(ramp["parts"]) >= 3 and ramp["duration_after"] > ramp["duration_before"],
+          "speed_ramp splits the clip into %d parts and slows it down" % len(ramp["parts"]))
+    tool(client, "undo")
+    color, _ = tool(client, "adjust_color", {"track": "V1", "clip": 0, "saturation": -100,
+                                            "temperature": 4000})
+    ids = [f["id"] for f in color["filters"]]
+    check(ids == ["frei0r.saturat0r", "frei0r.colgate"]
+          and float(color["filters"][0]["parameters"]["0"]) == 0,
+          "adjust_color adds Saturation (black and white) and White Balance")
+    moving, _ = tool(client, "ken_burns", {"track": "V1", "clip": 0, "effect": "zoom_in"})
+    rect = moving["filter"]["parameters"]["transition.rect"]
+    check(rect.startswith("0=0.000%/0.000%:100.000%x100.000%;") and "115.000%" in rect,
+          "ken_burns keys a slow zoom in Size, Position & Rotate")
+    small, _ = tool(client, "picture_in_picture", {"track": "V1", "clip": 1, "corner": "top_left"})
+    check("Nothing is under" in small.get("note", "")
+          and small["filter"]["parameters"]["transition.fill"] == "1",
+          "picture_in_picture frames the clip and warns that nothing is under it")
+    tool(client, "undo")
+    tool(client, "undo")
+    graded, _ = tool(client, "adjust_color", {"whole_video": True, "brightness": 10})
+    check(graded.get("whole_video") and graded["filters"][0]["id"] == "brightness",
+          "adjust_color can grade the whole video")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "each color change is one step")
+    for _ in range(3):
+        tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "undo returns the timeline to the start")
 
 
 def main():
@@ -234,6 +432,9 @@ def main():
             if not options.media:
                 raise Failure("--media is needed for the editing checks (or use --read-only)")
             editing_checks(client, options.media)
+            edit_plan_checks(client, options.media)
+            review_checks(client, options.media)
+            speed_color_checks(client, options.media)
         if options.bridge:
             print("MCP through the stdio bridge %s" % options.bridge)
             bridge = BridgeClient(options.bridge, options.url, options.python)

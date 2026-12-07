@@ -1,5 +1,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Core)
 
+option(SHOTCUT_ENABLE_LLAMA_SERVER "Enable the llama-server local model provider" OFF)
+
 add_executable(shotcut WIN32 MACOSX_BUNDLE
   abstractproducerwidget.cpp abstractproducerwidget.h
   actions.cpp actions.h
@@ -11,6 +13,19 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   commands/timelinecommands.cpp commands/timelinecommands.h
   commands/undohelper.cpp commands/undohelper.h
   controllers/addonmetadataparser.cpp controllers/addonmetadataparser.h
+  coproducer/anthropicprovider.cpp coproducer/anthropicprovider.h
+  coproducer/chatprovider.h
+  coproducer/localllamaserverprovider.cpp coproducer/localllamaserverprovider.h
+  coproducer/openaicompatibleprovider.cpp coproducer/openaicompatibleprovider.h
+  coproducer/stdiomcpclient.cpp coproducer/stdiomcpclient.h
+  mcp/forumsearch.cpp mcp/forumsearch.h
+  mcp/httpserver.cpp mcp/httpserver.h
+  mcp/mcpclient.cpp mcp/mcpclient.h
+  mcp/mcpserver.cpp mcp/mcpserver.h
+  mcp/projectinspector.cpp mcp/projectinspector.h
+  mcp/shotcuttools.cpp mcp/shotcuttools.h
+  mcp/tooldefinition.h
+  mcp/toolregistry.cpp mcp/toolregistry.h
   controllers/addonqmlgenerator.cpp controllers/addonqmlgenerator.h
   controllers/filtercontroller.cpp controllers/filtercontroller.h
   controllers/scopecontroller.cpp controllers/scopecontroller.h
@@ -20,9 +35,11 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   dialogs/addencodepresetdialog.ui
   dialogs/alignaudiodialog.cpp dialogs/alignaudiodialog.h
   dialogs/alignmentarray.cpp dialogs/alignmentarray.h
+  dialogs/audiomixingassistantdialog.cpp dialogs/audiomixingassistantdialog.h
   dialogs/addonfiltersdialog.cpp dialogs/addonfiltersdialog.h
   dialogs/addonmetadatahelpdialog.cpp dialogs/addonmetadatahelpdialog.h
   dialogs/bitratedialog.h dialogs/bitratedialog.cpp
+  dialogs/coproducersettingsdialog.cpp dialogs/coproducersettingsdialog.h
   dialogs/customprofiledialog.cpp dialogs/customprofiledialog.h
   dialogs/customprofiledialog.ui
   dialogs/durationdialog.cpp dialogs/durationdialog.h
@@ -48,6 +65,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   dialogs/transcribeaudiodialog.cpp dialogs/transcribeaudiodialog.h
   dialogs/unlinkedfilesdialog.cpp dialogs/unlinkedfilesdialog.h
   dialogs/unlinkedfilesdialog.ui
+  docks/coproducerdock.cpp docks/coproducerdock.h
   docks/elementsdock.cpp docks/elementsdock.h
   docks/encodedock.cpp docks/encodedock.h
   docks/encodedock.ui
@@ -89,6 +107,8 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   jobs/whisperjob.cpp jobs/whisperjob.h
   aiagentserver.cpp aiagentserver.h
   ai/aitools.cpp ai/aitools.h
+  ai/editplan.cpp ai/editplan.h
+  ai/framing.cpp ai/framing.h
   ai/clientsetup.cpp ai/clientsetup.h
   ai/mcpprotocol.cpp ai/mcpprotocol.h
   main.cpp
@@ -96,6 +116,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   mainwindow.ui
   mltcontroller.cpp mltcontroller.h
   mltxmlchecker.cpp mltxmlchecker.h
+  updatecheck.cpp updatecheck.h
   models/actionsmodel.cpp models/actionsmodel.h
   models/addonservicemodel.cpp models/addonservicemodel.h
   models/alignclipsmodel.cpp models/alignclipsmodel.h
@@ -119,6 +140,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   openotherdialog.ui
   player.cpp player.h
   proxymanager.cpp proxymanager.h
+  proxyencode.cpp proxyencode.h
   qmltypes/colordialog.h qmltypes/colordialog.cpp
   qmltypes/colorpickeritem.cpp qmltypes/colorpickeritem.h
   qmltypes/colorwheelitem.cpp qmltypes/colorwheelitem.h
@@ -325,6 +347,11 @@ target_link_libraries(shotcut
   Qt6::Widgets
   Qt6::Xml
 )
+
+if(SHOTCUT_ENABLE_LLAMA_SERVER)
+  target_compile_definitions(shotcut PRIVATE SHOTCUT_HAS_LLAMA_SERVER)
+endif()
+
 if(UNIX AND NOT APPLE)
   target_link_libraries(shotcut PRIVATE Qt6::DBus X11::X11)
   target_sources(shotcut PRIVATE linuxtools.cpp linuxtools.h)
@@ -349,7 +376,12 @@ endif()
 
 if(WIN32)
   # Windows resource
-  string(REPLACE . , PRODUCT_VERSION ${PROJECT_VERSION})
+  # Windows wants exactly four numbers; Shotcut AI builds add a fourth (the build number).
+  set(PRODUCT_VERSION_TWEAK "${PROJECT_VERSION_TWEAK}")
+  if(PRODUCT_VERSION_TWEAK STREQUAL "")
+    set(PRODUCT_VERSION_TWEAK 0)
+  endif()
+  set(PRODUCT_VERSION "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},${PRODUCT_VERSION_TWEAK}")
   configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc.in ${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc)
   target_sources(shotcut PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/shotcut.rc)
 
@@ -357,7 +389,7 @@ if(WIN32)
   target_sources(shotcut PRIVATE windowstools.cpp windowstools.h)
   target_sources(shotcut PRIVATE widgets/d3dvideowidget.h widgets/d3dvideowidget.cpp)
   target_sources(shotcut PRIVATE widgets/openglvideowidget.h widgets/openglvideowidget.cpp)
-  target_link_libraries(shotcut PRIVATE d3d11 d3dcompiler dxgi dxguid ole32)
+  target_link_libraries(shotcut PRIVATE d3d11 d3dcompiler dxgi dxguid ole32 crypt32)
 
   # Runtime exception handler for debug only
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "AMD64")
@@ -376,6 +408,7 @@ if(WIN32)
   install(DIRECTORY qml DESTINATION ${CMAKE_INSTALL_PREFIX}/share/shotcut/)
   install(FILES ${CMAKE_SOURCE_DIR}/scripts/shotcut_mcp_bridge.py
     ${CMAKE_SOURCE_DIR}/scripts/shotcut_analysis.py
+    ${CMAKE_SOURCE_DIR}/scripts/shotcut_generate.py
     DESTINATION ${CMAKE_INSTALL_PREFIX}/share/shotcut/mcp)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/filter-sets DESTINATION ${CMAKE_INSTALL_PREFIX}/share/shotcut/)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/voices DESTINATION ${CMAKE_INSTALL_PREFIX}/share/shotcut/)
@@ -412,6 +445,7 @@ if(APPLE)
   install(DIRECTORY qml DESTINATION ${CMAKE_INSTALL_PREFIX}/Shotcut.app/Contents/Resources/shotcut/)
   install(FILES ${CMAKE_SOURCE_DIR}/scripts/shotcut_mcp_bridge.py
     ${CMAKE_SOURCE_DIR}/scripts/shotcut_analysis.py
+    ${CMAKE_SOURCE_DIR}/scripts/shotcut_generate.py
     DESTINATION ${CMAKE_INSTALL_PREFIX}/Shotcut.app/Contents/Resources/shotcut/mcp)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/filter-sets DESTINATION ${CMAKE_INSTALL_PREFIX}/Shotcut.app/Contents/Resources/shotcut/)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/voices DESTINATION ${CMAKE_INSTALL_PREFIX}/Shotcut.app/Contents/Resources/shotcut/)
@@ -429,6 +463,7 @@ if(UNIX AND NOT APPLE)
   install(DIRECTORY qml DESTINATION ${CMAKE_INSTALL_DATADIR}/shotcut/)
   install(PROGRAMS ${CMAKE_SOURCE_DIR}/scripts/shotcut_mcp_bridge.py
     ${CMAKE_SOURCE_DIR}/scripts/shotcut_analysis.py
+    ${CMAKE_SOURCE_DIR}/scripts/shotcut_generate.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/shotcut/mcp)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/filter-sets DESTINATION ${CMAKE_INSTALL_DATADIR}/shotcut/)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/voices DESTINATION ${CMAKE_INSTALL_DATADIR}/shotcut/)

@@ -191,6 +191,15 @@ SubtitlesModel::SubtitleTrack SubtitlesModel::getTrack(int index)
     return SubtitlesModel::SubtitleTrack();
 }
 
+void SubtitlesModel::commitPendingChanges()
+{
+    if (!m_commitTimer->isActive() || m_commitTrack == -1)
+        return;
+    m_commitTimer->stop();
+    commitToFeed(m_commitTrack);
+    m_commitTrack = -1;
+}
+
 void SubtitlesModel::requestFeedCommit(int trackIndex)
 {
     if (trackIndex >= m_items.size()) {

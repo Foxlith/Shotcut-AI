@@ -61,7 +61,7 @@ ROADMAP = PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"
 
 ANALYSIS_TOOLS = ["check_setup", "probe_media", "describe_clip", "detect_scenes",
                   "contact_sheet", "analyze_audio", "transcribe", "analyze_folder",
-                  "download_model", "get_jobs", "cancel_job"]
+                  "match_script", "download_model", "get_jobs", "cancel_job"]
 
 
 def read(path):
@@ -458,6 +458,10 @@ class TestPhase9AnalysisServer(unittest.TestCase):
         models = analysis.known_models()
         names = [model["name"] for model in models]
         self.assertGreaterEqual(len(models), 18)
+        # Upstream 773013d: Shotcut keeps a model only when its SHA-256 matches; so does the
+        # analysis server.
+        self.assertTrue(all(len(model.get("sha256", "")) == 64 for model in models))
+        self.assertIn("digest.hexdigest() != model[\"sha256\"]", read(ANALYSIS))
         for name in ("tiny-q5_1", "base", "small-q5_1", "large-v3"):
             self.assertIn(name, names)
         # The same files and URLs as Shotcut's Speech to Text.
@@ -573,7 +577,9 @@ class TestPhase9ApplicationFixes(unittest.TestCase):
         self.assertIn("#ifdef Q_OS_WIN", local)
         self.assertIn('qEnvironmentVariable("LOCALAPPDATA")', local)
         # Every tool that opens a file looks for the private copy.
-        self.assertEqual(self.tools.count("localPath("), 5)
+        # Stage 3 added export_video, which also takes paths from the AI, Stage 4 the
+        # media of an EditPlan and Stage 7 the LUT file of adjust_color.
+        self.assertEqual(self.tools.count("localPath("), 8)
         self.assertIn("Microsoft Store", block(self.tools, "QString fileNotFound("))
         self.assertEqual(self.tools.count('QStringLiteral("File not found: %1")'), 1)
 

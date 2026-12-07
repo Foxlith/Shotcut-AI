@@ -69,7 +69,16 @@ Name: "{autodesktop}\Shotcut AI"; Filename: "{app}\bin\shotcut.exe"; WorkingDir:
 
 [Run]
 Filename: "{app}\bin\shotcut.exe"; Description: "{cm:LaunchProgram,Shotcut AI}"; Flags: postinstall nowait skipifsilent
+; An update from the Update button of Shotcut AI (/SILENT /UPDATE=1) opens the program
+; again when it ends; Shotcut AI reopens the project it had (keepSessionForRestart).
+Filename: "{app}\bin\shotcut.exe"; Flags: nowait; Check: IsUpdate
 
 [UninstallDelete]
 ; Python writes its caches next to the scripts.
 Type: filesandordirs; Name: "{app}\share\shotcut\mcp\__pycache__"
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;

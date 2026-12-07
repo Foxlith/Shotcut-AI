@@ -37,6 +37,7 @@
 #include "dialogs/textviewerdialog.h"
 #include "dialogs/unlinkedfilesdialog.h"
 #include "docks/aiassistantdock.h"
+#include "docks/coproducerdock.h"
 #include "docks/elementsdock.h"
 #include "docks/encodedock.h"
 #include "docks/filesdock.h"
@@ -55,6 +56,7 @@
 #include "hdrpreviewwindow.h"
 #include "jobqueue.h"
 #include "jobs/screencapturejob.h"
+#include "mcp/mcpserver.h"
 #include "models/audiolevelstask.h"
 #include "models/keyframesmodel.h"
 #include "models/motiontrackermodel.h"
@@ -67,6 +69,7 @@
 #include "screencapture/screencapture.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
+#include "updatecheck.h"
 #include "util.h"
 #include "videowidget.h"
 #include "widgets/alsawidget.h"
@@ -188,6 +191,14 @@ static QRegularExpression kBackupFileRegex("^(.+) "
     "QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #20e6c5; }"
 );
 // clang-format on
+static QNetworkRequest versionCheckRequest()
+{
+    QNetworkRequest request{QUrl(QStringLiteral("https://check.shotcut.org/version.json"))};
+    // Keep an HTTPS response from being followed onto cleartext HTTP.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    return request;
+}
 
 MainWindow::MainWindow()
     : QMainWindow(0)
@@ -235,6 +246,13 @@ MainWindow::MainWindow()
 
     // Create the UI.
     ui->setupUi(this);
+    m_mcpServer = new Shotcut::Mcp::McpServer(this);
+    if (m_mcpServer->listen()) {
+        LOG_INFO() << "MCP endpoint listening at http://127.0.0.1:" << m_mcpServer->boundPort()
+                   << "/mcp";
+    } else {
+        LOG_WARNING() << "MCP server failed to start; Coproducer MCP tools will be unavailable.";
+    }
     setDockNestingEnabled(true);
     // Tabs on top of the panels, e.g. [ Properties | Filters | Jobs | History ] in the Inspector.
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
@@ -313,6 +331,7 @@ MainWindow::MainWindow()
     if (Settings.aiServerEnabled())
         m_aiAgentServer = new AIAgentServer(Settings.aiServerPort(), this);
     setupAiAssistant();
+    setupUpdateCheck();
 
     LOG_DEBUG() << "end";
 }
@@ -852,6 +871,8 @@ void MainWindow::setupAndConnectDocks()
     ui->menuTimeline->addAction(Actions["timelineRectangleSelectAction"]);
     ui->menuTimeline->addAction(Actions["timelineShowWaveformsAction"]);
     ui->menuTimeline->addAction(Actions["timelineShowThumbnailsAction"]);
+    ui->menuTimeline->addAction(Actions["timelineRoundedCornersAction"]);
+    ui->menuTimeline->addAction(Actions["timelineSyncZoomKeyframesAction"]);
     auto submenu = ui->menuTimeline->addMenu(tr("Scrolling"));
     auto *group = new QActionGroup(this);
     submenu->addAction(Actions["timelineScrollingCenterPlayhead"]);
@@ -1023,6 +1044,22 @@ void MainWindow::setupAndConnectDocks()
             &FilterController::undoOrRedo,
             m_keyframesDock,
             &KeyframesDock::reload);
+    connect(m_timelineDock->model(), &MultitrackModel::scaleFactorChanged, this, [this]() {
+        syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
+    });
+    connect(m_keyframesDock, &KeyframesDock::timeScaleChanged, this, [this]() {
+        syncTimelineKeyframesZoom(m_keyframesDock->timeScale());
+    });
+    connect(&Settings, &ShotcutSettings::timelineSyncZoomKeyframesChanged, this, [this]() {
+        if (!Settings.timelineSyncZoomKeyframes())
+            return;
+        if (m_keyframesDock->isVisible() && !m_timelineDock->isVisible())
+            syncTimelineKeyframesZoom(m_keyframesDock->timeScale());
+        else
+            syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
+    });
+    if (Settings.timelineSyncZoomKeyframes())
+        syncTimelineKeyframesZoom(m_timelineDock->model()->scaleFactor());
 
     m_historyDock = new QDockWidget(tr("History"), this);
     m_historyDock->hide();
@@ -1171,6 +1208,42 @@ void MainWindow::setupAndConnectDocks()
             &MainWindow::onCreateOrEditFilterOnOutput);
     connect(m_timelineDock->subtitlesModel(), SIGNAL(modified()), this, SLOT(onSubtitleModified()));
 
+    m_coproducerDock = new CoproducerDock(m_mcpServer->boundPort(), this);
+    m_coproducerDock->hide();
+    m_coproducerDock->toggleViewAction()->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_7));
+    ui->menuView->addAction(m_coproducerDock->toggleViewAction());
+    connect(m_coproducerDock->toggleViewAction(),
+            SIGNAL(triggered(bool)),
+            this,
+            SLOT(onCoproducerDockTriggered(bool)));
+
+    auto *coproducerSearchAction = new QAction(tr("Search User Guide"), this);
+    connect(coproducerSearchAction, &QAction::triggered, this, [this]() {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
+        m_coproducerDock->setMode(1);
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, coproducerSearchAction);
+
+    auto *coproducerChatAction = new QAction(tr("AI Chat"), this);
+    connect(coproducerChatAction, &QAction::triggered, this, [this]() {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
+        m_coproducerDock->setMode(0);
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, coproducerChatAction);
+
+    auto *copyMcpEndpointAction = new QAction(tr("Copy MCP Endpoint"), this);
+    copyMcpEndpointAction->setEnabled(m_mcpServer->boundPort() != 0);
+    connect(copyMcpEndpointAction, &QAction::triggered, this, [this]() {
+        const QString endpoint
+            = QStringLiteral("http://127.0.0.1:%1/mcp").arg(m_mcpServer->boundPort());
+        QApplication::clipboard()->setText(endpoint);
+        showStatusMessage(tr("MCP endpoint copied to clipboard."));
+    });
+    ui->menuHelp->insertAction(ui->actionAbout_Shotcut, copyMcpEndpointAction);
+
     setupSideBar();
 
     // Grafito layout: four columns on top and the timeline across the bottom.
@@ -1198,17 +1271,22 @@ void MainWindow::setupAndConnectDocks()
     addDockWidget(Qt::RightDockWidgetArea, m_historyDock);
     // The AI Assistant (Phase 10): status of the AI, requests to copy and its steps.
     m_aiAssistantDock = new AiAssistantDock(m_undoStack, this);
+    // The chat panel edits with the same tools: its steps are listed too.
+    m_aiAssistantDock->watchTools(m_coproducerDock->editTools());
     m_aiAssistantDock->hide();
     ui->menuView->addAction(m_aiAssistantDock->toggleViewAction());
 
     addDockWidget(Qt::RightDockWidgetArea, m_filtersDock);
     addDockWidget(Qt::RightDockWidgetArea, m_encodeDock);
     addDockWidget(Qt::RightDockWidgetArea, m_aiAssistantDock);
+    // Upstream's AI chat (Coproducer) next to the AI Assistant.
+    addDockWidget(Qt::RightDockWidgetArea, m_coproducerDock);
     tabifyDockWidget(m_propertiesDock, m_jobsDock);
     tabifyDockWidget(m_jobsDock, m_historyDock);
     tabifyDockWidget(m_historyDock, m_filtersDock);
     tabifyDockWidget(m_filtersDock, m_encodeDock);
     tabifyDockWidget(m_encodeDock, m_aiAssistantDock);
+    tabifyDockWidget(m_aiAssistantDock, m_coproducerDock);
     // Scopes (created by ScopeController in the right area) stack below the Inspector.
     if (audioMeterDock)
         splitDockWidget(m_propertiesDock, audioMeterDock, Qt::Vertical);
@@ -1546,7 +1624,6 @@ void MainWindow::setupSettingsMenu()
 #if defined(Q_OS_WIN)
     group->addAction(submenu->addAction("DirectSound"))->setData("directsound");
     group->addAction(submenu->addAction("WASAPI"))->setData("wasapi");
-    group->addAction(submenu->addAction("Waveform Audio"))->setData("winmm");
 #else
     group->addAction(submenu->addAction("ALSA"))->setData("alsa");
     group->addAction(submenu->addAction("ESound"))->setData("esd");
@@ -1560,7 +1637,7 @@ void MainWindow::setupSettingsMenu()
         if (data == Settings.playerAudioDriver())
             a->setChecked(true);
         if ((data == "directsound" && Settings.playerAudioChannels() > 2)
-            || (data == "winmm" && Settings.playerAudioChannels() <= 2) || (data == "pulseaudio")) {
+            || (data == "wasapi" && Settings.playerAudioChannels() <= 2) || data == "pulseaudio") {
             a->setText(a->text() + QString::fromLatin1(" (%1)").arg(tr("default")));
         }
     }
@@ -1915,6 +1992,61 @@ void MainWindow::setupSettingsMenu()
     a = new QAction(QLocale::languageToString(QLocale::Ukrainian), m_languagesGroup);
     a->setCheckable(true);
     a->setData("uk");
+    // Each language in its own language ("Español", "Deutsch"), so that people find theirs
+    // whatever the current one; the English name stays in the tooltip. QLocale adds
+    // regional variants ("Español de España"), hence a fixed list.
+    static const QHash<QString, QString> nativeNames{
+        {"ar", QString::fromUtf8("العربية")},
+        {"eu", "Euskara"},
+        {"ca", QString::fromUtf8("Català")},
+        {"zh_CN", QString::fromUtf8("中文（中国）")},
+        {"zh-Hans", QString::fromUtf8("简体中文")},
+        {"zh_TW", QString::fromUtf8("中文（台灣）")},
+        {"cs", QString::fromUtf8("Čeština")},
+        {"da", "Dansk"},
+        {"nl", "Nederlands"},
+        {"en_GB", "English (United Kingdom)"},
+        {"en_US", "English (United States)"},
+        {"et", "Eesti"},
+        {"fi", "Suomi"},
+        {"fr", QString::fromUtf8("Français")},
+        {"fr_CA", QString::fromUtf8("Français (Canada)")},
+        {"gd", QString::fromUtf8("Gàidhlig")},
+        {"gl", "Galego"},
+        {"de", "Deutsch"},
+        {"el", QString::fromUtf8("Ελληνικά")},
+        {"he_IL", QString::fromUtf8("עברית")},
+        {"hu", "Magyar"},
+        {"ga", "Gaeilge"},
+        {"it", "Italiano"},
+        {"ja", QString::fromUtf8("日本語")},
+        {"ko", QString::fromUtf8("한국어")},
+        {"lt", QString::fromUtf8("Lietuvių")},
+        {"ne", QString::fromUtf8("नेपाली")},
+        {"nb", QString::fromUtf8("Norsk bokmål")},
+        {"nn", "Norsk nynorsk"},
+        {"oc", "Occitan"},
+        {"pl", "Polski"},
+        {"pt_BR", QString::fromUtf8("Português (Brasil)")},
+        {"pt_PT", QString::fromUtf8("Português (Portugal)")},
+        {"ro", QString::fromUtf8("Română")},
+        {"ru", QString::fromUtf8("Русский")},
+        {"sk", QString::fromUtf8("Slovenčina")},
+        {"sl", QString::fromUtf8("Slovenščina")},
+        {"es", QString::fromUtf8("Español")},
+        {"sv", "Svenska"},
+        {"th", QString::fromUtf8("ไทย")},
+        {"tr", QString::fromUtf8("Türkçe")},
+        {"uk", QString::fromUtf8("Українська")},
+    };
+    for (auto action : m_languagesGroup->actions()) {
+        const auto name = nativeNames.value(action->data().toString());
+        if (name.isEmpty())
+            continue;
+        action->setToolTip(action->text());
+        action->setText(name);
+    }
+    ui->menuLanguage->setToolTipsVisible(true);
     ui->menuLanguage->addActions(m_languagesGroup->actions());
     const QString locale = Settings.language();
     foreach (QAction *action, m_languagesGroup->actions()) {
@@ -2116,6 +2248,8 @@ void MainWindow::setupSettingsMenu()
     ui->actionUseProxy->setChecked(Settings.proxyEnabled());
     ui->actionProxyUseProjectFolder->setChecked(Settings.proxyUseProjectFolder());
     ui->actionProxyUseHardware->setChecked(Settings.proxyUseHardware());
+    // Hide this always, but temporarily in case we change our mind.
+    ui->actionProxyConfigureHardware->setVisible(false);
 
     // Initialize the preview scaling submenu
 #if LIBMLT_VERSION_INT > ((7 << 16) + (34 << 8))
@@ -2250,6 +2384,212 @@ void MainWindow::setupAiAssistant()
         Settings.setAiAssistantShown(true);
         QTimer::singleShot(0, this, &MainWindow::showAiAssistant);
     }
+}
+
+void MainWindow::setupUpdateCheck()
+{
+    // docs/analisis-y-rutas-2026-12.md, Stage 2: every merge to master publishes a GitHub
+    // release; this copy asks for the latest one and offers to update itself.
+    m_updateButton = new QToolButton(this);
+    m_updateButton->setObjectName("updateButton");
+    m_updateButton->setText(tr("Update"));
+    m_updateButton->setIcon(QIcon(QStringLiteral(":/icons/dark/32x32/download.png")));
+    m_updateButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_updateButton->setAutoRaise(true);
+    m_updateButton->setStyleSheet(Util::accentStyleSheet(QStringLiteral(
+        "QToolButton#updateButton { background-color: transparent; color: #FF7A45; border: "
+        "1px solid #FF7A45; border-radius: 8px; padding: 5px 8px; font-weight: 600; }"
+        "QToolButton#updateButton:hover { background-color: #2A1A12; }")));
+    connect(m_updateButton, &QToolButton::clicked, this, &MainWindow::onUpdateTriggered);
+    m_updateAction = ui->mainToolBar->insertWidget(ui->actionJobs, m_updateButton);
+    m_updateAction->setVisible(false);
+
+    // Help > Check for Updates; Settings > Check for Updates at Startup.
+    auto checkNow = new QAction(tr("Check for Updates"), this);
+    checkNow->setObjectName("actionCheckForUpdates");
+    connect(checkNow, &QAction::triggered, this, [this]() { checkForUpdate(true); });
+    ui->menuHelp->insertAction(ui->actionForum, checkNow);
+    auto automatic = new QAction(tr("Check for Updates at Startup"), this);
+    automatic->setObjectName("actionCheckForUpdatesAutomatic");
+    automatic->setCheckable(true);
+    automatic->setChecked(Settings.updateCheckEnabled());
+    connect(automatic, &QAction::toggled, this, [](bool on) { Settings.setUpdateCheckEnabled(on); });
+    ui->menuSettings->addAction(automatic);
+
+    // At most once a day, a few seconds after starting, without a word if up to date.
+    const auto last = Settings.updateLastCheck();
+    if (Settings.updateCheckEnabled()
+        && (!last.isValid() || last.secsTo(QDateTime::currentDateTime()) > 20 * 3600))
+        QTimer::singleShot(5000, this, [this]() { checkForUpdate(false); });
+}
+
+void MainWindow::checkForUpdate(bool interactive)
+{
+    if (!m_updateNetwork)
+        m_updateNetwork = new QNetworkAccessManager(this);
+    QNetworkRequest request(UpdateCheck::releasesUrl());
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setRawHeader("User-Agent", "Shotcut-AI");
+    // Keep an HTTPS answer from being followed onto cleartext HTTP.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    if (interactive)
+        showStatusMessage(tr("Checking for updates..."));
+    auto reply = m_updateNetwork->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, interactive]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            LOG_WARNING() << "update check failed:" << reply->errorString();
+            if (interactive)
+                showStatusMessage(tr("Could not check for updates: %1").arg(reply->errorString()));
+            return;
+        }
+        Settings.setUpdateLastCheck(QDateTime::currentDateTime());
+        const auto release = UpdateCheck::parseRelease(reply->readAll());
+        if (!release.isValid()) {
+            if (interactive)
+                showStatusMessage(tr("Could not read the latest version of Shotcut AI."));
+            return;
+        }
+        if (!UpdateCheck::isNewer(qApp->applicationVersion(), release.version)) {
+            if (interactive)
+                showStatusMessage(tr("You have the latest version of Shotcut AI (%1).")
+                                      .arg(qApp->applicationVersion()));
+            return;
+        }
+        LOG_INFO() << "a new version of Shotcut AI is available:" << release.version;
+        m_latestRelease = release;
+        m_updateButton->setToolTip(tr("Shotcut AI %1 is available. You have %2.")
+                                       .arg(release.version, qApp->applicationVersion()));
+        m_updateAction->setVisible(true);
+        adjustMainToolbar();
+        auto action = new QAction(tr("Shotcut AI %1 is available. Click here to update.")
+                                      .arg(release.version),
+                                  this);
+        connect(action, &QAction::triggered, this, &MainWindow::onUpdateTriggered);
+        showStatusMessage(action, 15);
+    });
+}
+
+void MainWindow::onUpdateTriggered()
+{
+    if (!m_latestRelease.isValid())
+        return;
+    const bool canInstall = UpdateCheck::isInstalledCopy(qApp->applicationDirPath())
+                            && !m_latestRelease.installer.isEmpty();
+    auto notes = m_latestRelease.notes.trimmed();
+    if (notes.length() > 1200)
+        notes = notes.left(1200) + QStringLiteral("…");
+    QMessageBox dialog(QMessageBox::Information,
+                       tr("Update Shotcut AI"),
+                       tr("Shotcut AI %1 is available. You have %2.")
+                           .arg(m_latestRelease.version, qApp->applicationVersion()),
+                       QMessageBox::NoButton,
+                       this);
+    dialog.setInformativeText(
+        canInstall ? tr("Shotcut AI closes, installs the new version and opens again with "
+                        "your project, unsaved changes included.")
+                   : tr("This copy was not installed with the installer: the download page "
+                        "opens so that you get the new version."));
+    if (!notes.isEmpty())
+        dialog.setDetailedText(notes);
+    auto now = dialog.addButton(canInstall ? tr("Update Now") : tr("Open Download Page"),
+                                QMessageBox::AcceptRole);
+    dialog.addButton(tr("Later"), QMessageBox::RejectRole);
+    dialog.setDefaultButton(now);
+    dialog.setWindowModality(QmlApplication::dialogModality());
+    dialog.exec();
+    if (dialog.clickedButton() != now)
+        return;
+    if (!canInstall) {
+        QDesktopServices::openUrl(m_latestRelease.page);
+        return;
+    }
+    downloadAndInstallUpdate();
+}
+
+void MainWindow::downloadAndInstallUpdate()
+{
+    const auto target
+        = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+              .filePath(QStringLiteral("Shotcut-AI-Setup-%1.exe").arg(m_latestRelease.version));
+    auto file = new QFile(target, this);
+    if (!file->open(QIODevice::WriteOnly)) {
+        showStatusMessage(tr("Could not save the update to %1").arg(target));
+        delete file;
+        return;
+    }
+    QNetworkRequest request(m_latestRelease.installer);
+    request.setRawHeader("User-Agent", "Shotcut-AI");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    auto reply = m_updateNetwork->get(request);
+    auto progress
+        = new QProgressDialog(tr("Downloading Shotcut AI %1...").arg(m_latestRelease.version),
+                              tr("Cancel"),
+                              0,
+                              100,
+                              this);
+    progress->setWindowTitle(tr("Update Shotcut AI"));
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setMinimumDuration(0);
+    progress->setValue(0);
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, file, hash]() {
+        const auto data = reply->readAll();
+        hash->addData(data);
+        file->write(data);
+    });
+    connect(reply, &QNetworkReply::downloadProgress, progress, [progress](qint64 got, qint64 total) {
+        if (total > 0)
+            progress->setValue(int(got * 100 / total));
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, progress, target]() {
+        reply->deleteLater();
+        progress->deleteLater();
+        const auto data = reply->readAll();
+        hash->addData(data);
+        file->write(data);
+        file->close();
+        file->deleteLater();
+        auto fail = [this, target](const QString &message) {
+            QFile::remove(target);
+            LOG_WARNING() << "update failed:" << message;
+            showStatusMessage(message, 10);
+        };
+        if (reply->error() != QNetworkReply::NoError) {
+            fail(reply->error() == QNetworkReply::OperationCanceledError
+                     ? tr("The update was canceled.")
+                     : tr("The download of the update failed: %1").arg(reply->errorString()));
+            return;
+        }
+        if (m_latestRelease.installerSize > 0
+            && QFileInfo(target).size() != m_latestRelease.installerSize) {
+            fail(tr("The download of the update is incomplete. Try again later."));
+            return;
+        }
+        if (!m_latestRelease.sha256.isEmpty() && hash->result().toHex() != m_latestRelease.sha256) {
+            fail(tr("The downloaded update does not match the published one; it was not "
+                    "installed."));
+            return;
+        }
+        // Keep the project like a language change does, then let the installer replace
+        // this copy; it opens Shotcut AI again when it ends (UPDATE in shotcut-ai.iss).
+        if (!keepSessionForRestart(QStringLiteral("update"))) {
+            QFile::remove(target);
+            return;
+        }
+        if (!QProcess::startDetached(target, UpdateCheck::installerArguments())) {
+            cancelSessionForRestart();
+            fail(tr("Could not start the installer of the update."));
+            return;
+        }
+        LOG_INFO() << "installing the update" << m_latestRelease.version;
+        QApplication::closeAllWindows();
+        if (isVisible())
+            cancelSessionForRestart();
+    });
 }
 
 void MainWindow::showAiAssistant()
@@ -3476,6 +3816,7 @@ void MainWindow::setupActions()
     addAction(Actions["timelineMergeWithNextAction"]);
     addAction(Actions["timelineDetachAudioAction"]);
     addAction(Actions["timelineAlignToReferenceAction"]);
+    addAction(Actions["timelineAudioMixingAssistantAction"]);
     addAction(Actions["timelineUpdateThumbnailsAction"]);
     addAction(Actions["timelineRebuildAudioWaveformAction"]);
     addAction(Actions["keyframesTypePrevHoldAction"]);
@@ -4103,6 +4444,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         QThreadPool::globalInstance()->clear();
         AudioLevelsTask::closeAll();
         event->accept();
+        // _Exit() skips destructors, so stop the local model server explicitly.
+        m_coproducerDock->shutdown();
         emit aboutToShutDown();
         if (m_exitCode == EXIT_SUCCESS) {
             QApplication::quit();
@@ -4553,6 +4896,25 @@ void MainWindow::onFiltersDockTriggered(bool checked)
     }
 }
 
+void MainWindow::syncTimelineKeyframesZoom(double scale)
+{
+    if (!Settings.timelineSyncZoomKeyframes() || m_syncingZoom || !m_timelineDock
+        || !m_keyframesDock)
+        return;
+    const double clamped = qBound(0.01, scale, 27.01);
+    const bool timelineDiffers = qAbs(m_timelineDock->model()->scaleFactor() - clamped) >= 1e-6;
+    const bool keyframesDiffer = qAbs(m_keyframesDock->timeScale() - clamped) >= 1e-6;
+    if (!timelineDiffers && !keyframesDiffer)
+        return;
+    // setZoomScale emits the other panel's zoom change before it returns.
+    m_syncingZoom = true;
+    if (timelineDiffers)
+        m_timelineDock->setZoomScale(clamped);
+    if (keyframesDiffer)
+        m_keyframesDock->setZoomScale(clamped);
+    m_syncingZoom = false;
+}
+
 void MainWindow::onKeyframesDockTriggered(bool checked)
 {
     if (checked) {
@@ -4582,6 +4944,14 @@ void MainWindow::onSubtitlesDockTriggered(bool checked)
     if (checked) {
         m_subtitlesDock->show();
         m_subtitlesDock->raise();
+    }
+}
+
+void MainWindow::onCoproducerDockTriggered(bool checked)
+{
+    if (checked) {
+        m_coproducerDock->show();
+        m_coproducerDock->raise();
     }
 }
 
@@ -4935,6 +5305,7 @@ static QString grafitoStyleSheet()
             "QWidget#workspaceSwitcher QToolButton:checked { background-color: #262A33; color: #E8EAEE; border-color: #262A33; font-weight: 600; }"
             "QWidget#workspaceSwitcher QToolButton:focus { border: 1px solid #FF7A45; }"
             "QWidget#workspaceSwitcher QToolButton:disabled { color: #5F6672; }"
+            "QWidget#workspaceSwitcher[compact=\"true\"] QToolButton { padding: 5px 7px; }"
             "QToolButton#undoButton, QToolButton#redoButton { padding: 2px 8px; margin: 0px; font-size: 11px; }"
             "QToolButton#jobsButton { background-color: transparent; color: #E8EAEE; border: 1px solid #2A2E37; border-radius: 8px; padding: 5px 12px; }"
             "QToolButton#jobsButton:hover { background-color: #262A33; border-color: #343944; }"
@@ -5430,7 +5801,7 @@ void MainWindow::showUpgradePrompt()
 {
     if (Settings.checkUpgradeAutomatic()) {
         showStatusMessage("Checking for upgrade...");
-        m_network.get(QNetworkRequest(QUrl("https://check.shotcut.org/version.json")));
+        m_network.get(versionCheckRequest());
     } else {
         QAction *action = new QAction(tr("Click here to check for a new version of Shotcut."), 0);
         connect(action, SIGNAL(triggered(bool)), SLOT(on_actionUpgrade_triggered()));
@@ -5622,8 +5993,10 @@ void MainWindow::onLanguageTriggered(QAction *action)
     }
 }
 
-void MainWindow::restartForLanguage()
+bool MainWindow::keepSessionForRestart(const QString &reason)
 {
+    // For a restart that Shotcut AI does on its own (a new language, an update): keep the
+    // project, its unsaved changes and the playhead, to come back as it was.
     QString project = untitledFileName();
     bool modified = isWindowModified();
     if (modified)
@@ -5647,23 +6020,35 @@ void MainWindow::restartForLanguage()
     }
     if (isWindowModified() && !modified) {
         // The auto-save failed: ask about the changes as when closing.
-        LOG_WARNING() << "auto-save failed before the language restart";
+        LOG_WARNING() << "auto-save failed before the restart:" << reason;
         if (!continueModified())
-            return;
+            return false;
     }
-    Settings.setRestartSession(project, m_player->position(), modified);
+    Settings.setRestartSession(project, m_player->position(), modified, reason);
     m_restartKeepsProject = true;
+    m_restartProject = project;
+    return true;
+}
+
+void MainWindow::cancelSessionForRestart()
+{
+    // Something stopped the restart: Shotcut goes on as before.
+    m_restartKeepsProject = false;
+    m_exitCode = EXIT_SUCCESS;
+    Settings.clearRestartSession();
+    QMutexLocker locker(&m_autosaveMutex);
+    if (!m_autosaveFile)
+        m_autosaveFile.reset(new AutoSaveFile(m_restartProject));
+}
+
+void MainWindow::restartForLanguage()
+{
+    if (!keepSessionForRestart(QStringLiteral("language")))
+        return;
     m_exitCode = EXIT_RESTART;
     QApplication::closeAllWindows();
-    if (isVisible()) {
-        // Something stopped the restart: Shotcut goes on as before.
-        m_restartKeepsProject = false;
-        m_exitCode = EXIT_SUCCESS;
-        Settings.clearRestartSession();
-        QMutexLocker locker(&m_autosaveMutex);
-        if (!m_autosaveFile)
-            m_autosaveFile.reset(new AutoSaveFile(project));
-    }
+    if (isVisible())
+        cancelSessionForRestart();
 }
 
 bool MainWindow::restoreAfterLanguageRestart()
@@ -5673,9 +6058,10 @@ bool MainWindow::restoreAfterLanguageRestart()
         return false;
     const int position = Settings.restartPosition();
     const bool modified = Settings.restartModified();
+    const QString reason = Settings.restartReason();
     // Only once, even if the project does not open.
     Settings.clearRestartSession();
-    LOG_INFO() << "restoring after a language restart" << project << position << modified;
+    LOG_INFO() << "restoring after a restart" << reason << project << position << modified;
     if (modified)
         m_recoverWithoutAsking = project;
     if (project == untitledFileName() || modified || QFile::exists(project))
@@ -5683,11 +6069,21 @@ bool MainWindow::restoreAfterLanguageRestart()
     else
         open(untitledFileName());
     m_recoverWithoutAsking.clear();
-    QTimer::singleShot(0, this, [this, position]() {
+    QTimer::singleShot(0, this, [this, position, reason]() {
         if (position > 0 && MLT.producer() && MLT.producer()->is_valid())
             m_player->seek(position);
-        const auto language = QLocale(Settings.language()).nativeLanguageName();
-        showStatusMessage(tr("Language: %1").arg(language.left(1).toUpper() + language.mid(1)));
+        if (reason == QLatin1String("update")) {
+            showStatusMessage(tr("Shotcut AI updated to version %1").arg(qApp->applicationVersion()),
+                              10);
+            return;
+        }
+        // The name of the language as the Language menu shows it ("Español").
+        QString language = Settings.language();
+        for (auto action : m_languagesGroup->actions()) {
+            if (action->data().toString() == Settings.language())
+                language = action->text();
+        }
+        showStatusMessage(tr("Language: %1").arg(language));
     });
     return true;
 }
@@ -6408,7 +6804,7 @@ void MainWindow::on_actionUpgrade_triggered()
             Settings.setAskUpgradeAutomatic(false);
     }
     showStatusMessage("Checking for upgrade...");
-    m_network.get(QNetworkRequest(QUrl("https://check.shotcut.org/version.json")));
+    m_network.get(versionCheckRequest());
 }
 
 void MainWindow::on_actionOpenXML_triggered()
@@ -6596,8 +6992,11 @@ void MainWindow::onUpgradeCheckFinished(QNetworkReply *reply)
                 QAction *action = new QAction(
                     tr("Shotcut version %1 is available! Click here to get it.").arg(latest), 0);
                 connect(action, SIGNAL(triggered(bool)), SLOT(onUpgradeTriggered()));
-                if (!json.object().value("url").isUndefined())
-                    m_upgradeUrl = json.object().value("url").toString();
+                if (!json.object().value("url").isUndefined()) {
+                    const QString candidate = json.object().value("url").toString();
+                    if (Util::isHttpsOnHost(candidate, QStringLiteral("shotcut.org")))
+                        m_upgradeUrl = candidate;
+                }
                 showStatusMessage(action, 15 /* seconds */);
             } else {
                 showStatusMessage(tr("You are running the latest version of Shotcut."));
@@ -6609,9 +7008,6 @@ void MainWindow::onUpgradeCheckFinished(QNetworkReply *reply)
         }
     } else {
         LOG_WARNING() << reply->errorString();
-        if (reply->error() == QNetworkReply::UnknownNetworkError) {
-            m_network.get(QNetworkRequest(QUrl("http://check.shotcut.org/version.json")));
-        }
     }
     QAction *action = new QAction(
         tr("Failed to read version.json when checking. Click here to go to the Web site."), 0);
@@ -7385,25 +7781,69 @@ void MainWindow::onSceneGraphInitialized()
 
 void MainWindow::adjustMainToolbar()
 {
-    // The dock panels have moved to the sidebar; on narrow windows the top bar
-    // drops the project metadata line to keep the workspace switcher centered.
-    if (m_projectMetaLabel)
-        m_projectMetaLabel->setVisible(this->width() >= 1200);
-    // The AI chip never pushes Export out of the top bar: it steps aside when the bar is
-    // full (the AI Assistant panel shows the same status).
-    if (m_aiStatusAction) {
-        auto bar = ui->mainToolBar;
-        const int spacing = bar->layout() ? qMax(0, bar->layout()->spacing()) : 0;
-        int needed = bar->contentsMargins().left() + bar->contentsMargins().right() + 16;
+    // Export never leaves the top bar, in any language or width. When the bar is full the
+    // other items give way, one step at a time: the project metadata line, then the text
+    // of the AI chip, Undo, Redo and Jobs (their icons stay), then the AI chip itself
+    // (the AI Assistant panel shows the same status).
+    auto bar = ui->mainToolBar;
+    const int spacing = bar->layout() ? qMax(0, bar->layout()->spacing()) : 0;
+    auto needed = [&]() {
+        int total = bar->contentsMargins().left() + bar->contentsMargins().right() + 16;
         for (auto action : bar->actions()) {
-            if (action == m_aiStatusAction || !action->isVisible())
+            if (!action->isVisible())
                 continue;
             if (auto widget = bar->widgetForAction(action))
-                needed += qMax(0, widget->sizeHint().width()) + spacing;
+                total += qMax(0, widget->sizeHint().width()) + spacing;
         }
-        needed += m_aiStatusButton->sizeHint().width() + spacing;
-        m_aiStatusAction->setVisible(this->width() >= needed);
+        return total;
+    };
+    QList<QToolButton *> compactButtons;
+    for (auto name : {"undoButton", "redoButton", "jobsButton", "updateButton"}) {
+        if (auto button = bar->findChild<QToolButton *>(QLatin1String(name)))
+            compactButtons << button;
     }
+    const auto textStyle = bar->toolButtonStyle();
+    auto setMetaVisible = [&](bool visible) {
+        if (!m_projectMetaLabel)
+            return;
+        m_projectMetaLabel->setVisible(visible);
+        if (auto info = m_projectMetaLabel->parentWidget(); info && info->layout())
+            info->layout()->invalidate();
+    };
+    auto setCompact = [&](bool compact) {
+        for (auto button : compactButtons) {
+            if (button->objectName() == QLatin1String("jobsButton")
+                || button->objectName() == QLatin1String("updateButton"))
+                button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly
+                                                   : Qt::ToolButtonTextBesideIcon);
+            else
+                button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : textStyle);
+        }
+        if (m_aiStatusButton)
+            m_aiStatusButton->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly
+                                                         : Qt::ToolButtonTextBesideIcon);
+        if (auto switcher = bar->findChild<QWidget *>(kLayoutSwitcherName);
+            switcher && switcher->property("compact").toBool() != compact) {
+            switcher->setProperty("compact", compact);
+            for (auto button : switcher->findChildren<QToolButton *>())
+                Util::repolish(button);
+            if (switcher->layout())
+                switcher->layout()->invalidate();
+        }
+    };
+
+    // Start from the full bar, then take steps until it fits.
+    setMetaVisible(true);
+    setCompact(false);
+    if (m_aiStatusAction)
+        m_aiStatusAction->setVisible(true);
+    const int available = this->width();
+    if (needed() > available)
+        setMetaVisible(false);
+    if (needed() > available)
+        setCompact(true);
+    if (needed() > available && m_aiStatusAction)
+        m_aiStatusAction->setVisible(false);
 }
 
 void MainWindow::on_actionShowTextUnderIcons_toggled(bool b)

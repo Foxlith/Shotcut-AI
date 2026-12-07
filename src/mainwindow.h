@@ -20,6 +20,7 @@
 
 #include "mltcontroller.h"
 #include "mltxmlchecker.h"
+#include "updatecheck.h"
 
 #include <QDateTime>
 #include <QMainWindow>
@@ -56,11 +57,17 @@ class KeyframesDock;
 class MarkersDock;
 class NotesDock;
 class SubtitlesDock;
+class CoproducerDock;
 class ScreenCapture;
 class HdrPreviewWindow;
 class QLabel;
 class QMenu;
 class QToolButton;
+namespace Shotcut {
+namespace Mcp {
+class McpServer;
+}
+} // namespace Shotcut
 
 class MainWindow : public QMainWindow
 {
@@ -204,6 +211,7 @@ private:
     bool confirmRestartExternalMonitor();
     void resetFilterMenuIfNeeded();
     void updateDecklinkActions();
+    void syncTimelineKeyframesZoom(double scale);
 
     Ui::MainWindow *ui;
     Player *m_player;
@@ -248,6 +256,8 @@ private:
     MarkersDock *m_markersDock;
     NotesDock *m_notesDock;
     SubtitlesDock *m_subtitlesDock;
+    CoproducerDock *m_coproducerDock;
+    Shotcut::Mcp::McpServer *m_mcpServer = nullptr;
     std::unique_ptr<QWidget> m_producerWidget;
     FilesDock *m_filesDock;
     ElementsDock *m_elementsDock;
@@ -263,6 +273,20 @@ private:
     /// Restarting for a language: the unsaved changes are kept in the auto-save file.
     bool m_restartKeepsProject{false};
     void restartForLanguage();
+    /// Keeps the project, its unsaved changes and the playhead for a restart that Shotcut
+    /// AI does on its own; reason is "language" or "update". False if the person cancels.
+    bool keepSessionForRestart(const QString &reason);
+    void cancelSessionForRestart();
+    QString m_restartProject;
+    void setupUpdateCheck();
+    void checkForUpdate(bool interactive);
+    void onUpdateTriggered();
+    void downloadAndInstallUpdate();
+    QNetworkAccessManager *m_updateNetwork{nullptr};
+    QToolButton *m_updateButton{nullptr};
+    QAction *m_updateAction{nullptr};
+    UpdateCheck::Release m_latestRelease;
+    bool m_syncingZoom{false};
 
 public slots:
     bool isCompatibleWithProcessingMode(MltXmlChecker &checker, QString &fileName, bool &converted);
@@ -313,6 +337,7 @@ private slots:
     void onMarkersDockTriggered(bool = true);
     void onNotesDockTriggered(bool = true);
     void onSubtitlesDockTriggered(bool = true);
+    void onCoproducerDockTriggered(bool = true);
     void onFilesDockTriggered(bool = true);
     void onPlaylistCreated();
     void onPlaylistLoaded();

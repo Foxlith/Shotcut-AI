@@ -715,6 +715,7 @@ Rectangle {
                             id: tracksContainer
 
                             spacing: root.trackSpacing
+                            Accessible.role: Accessible.Pane
                             onWidthChanged: applyPendingZoomScroll()
 
                             Repeater {
@@ -856,7 +857,7 @@ Rectangle {
                 color: accentColor
                 width: root.snapToDevicePixel(2)
                 height: root.height - horizontalScrollBar.height
-                x: root.snapToDevicePixel(timeline.position * multitrack.scaleFactor - tracksFlickable.contentX) - root.snapToDevicePixel(1)
+                x: root.snapToDevicePixel(timeline.position * multitrack.scaleFactor - tracksFlickable.contentX)
                 y: 0
 
                 Rectangle {
@@ -864,6 +865,7 @@ Rectangle {
                     height: parent.height
                     color: "black"
                     x: parent.width
+                    opacity: 0.5
                 }
             }
 
@@ -944,10 +946,11 @@ Rectangle {
         property alias text: bubbleHelpLabel.text
 
         function show(text) {
-            let point = application.mousePos;
-            point = parent.mapFromGlobal(point.x, point.y);
-            bubbleHelp.x = point.x + 20;
-            bubbleHelp.y = Math.max(point.y - 20, 0);
+            const mouse = application.mousePos;
+            // QQuickItem.mapFromGlobal() ignores the QQuickWidget offset in Qt 6.12, but mapToGlobal() does not.
+            const origin = parent.mapToGlobal(0, 0);
+            bubbleHelp.x = mouse.x - origin.x + 20;
+            bubbleHelp.y = Math.max(mouse.y - origin.y - 20, 0);
             bubbleHelp.text = text;
             if (bubbleHelp.state !== 'visible')
                 bubbleHelp.state = 'visible';

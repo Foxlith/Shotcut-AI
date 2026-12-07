@@ -1,0 +1,77 @@
+name: Sync with upstream Shotcut
+
+# Stage 1 of docs/analisis-y-rutas-2026-12.md: once a month, try to bring the changes of
+# upstream Shotcut (mltframework/shotcut) into Shotcut AI. A clean merge becomes a pull
+# request on a sync/upstream-YYYY-MM branch, so the CI and a person check it before it
+# reaches master; a merge with conflicts opens an issue that lists the files to resolve.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # The 3rd of every month, 06:17 UTC.
+    - cron: '17 6 3 * *'
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: ${{ github.repository == 'Foxlith/Shotcut-AI' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream master
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch https://github.com/mltframework/shotcut master:refs/remotes/upstream/master
+          behind=$(git rev-list --count HEAD..upstream/master)
+          echo "behind=$behind" >> "$GITHUB_OUTPUT"
+          if [ "$behind" = "0" ]; then
+            echo "Already up to date with upstream." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="sync/upstream-$(date -u +%Y-%m)"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git checkout -B "$branch"
+          if git merge --no-ff --no-edit -m "Merge upstream Shotcut ($(date -u +%Y-%m-%d))" upstream/master; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U > conflicts.txt
+            git merge --abort
+          fi
+
+      - name: Open a pull request
+        if: steps.merge.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="${{ steps.merge.outputs.branch }}"
+          git push --force-with-lease origin "$branch"
+          if gh pr list --head "$branch" --state open --json number --jq 'length' | grep -q '^0$'; then
+            gh pr create --base master --head "$branch" \
+              --title "Sync with upstream Shotcut ($(date -u +%Y-%m))" \
+              --body "${{ steps.merge.outputs.behind }} upstream commits merged without conflicts. Before merging: check that the CI is green and that \`python tests/run_e2e_tests.py --fast\` passes (invariance of Grafito and the AI tools). See docs/analisis-y-rutas-2026-12.md, Stage 1."
+          fi
+
+      - name: Report conflicts
+        if: steps.merge.outputs.clean == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "${{ steps.merge.outputs.behind }} upstream commits could not be merged automatically. Files in conflict:"
+            echo
+            sed 's/^/- `/; s/$/`/' conflicts.txt
+            echo
+            echo "Resolve them on a branch as in docs/analisis-y-rutas-2026-12.md, Stage 1 (keep Grafito and the AI tools; take upstream fixes)."
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          gh issue create --title "Upstream Shotcut sync needs a hand ($(date -u +%Y-%m))" --body-file body.md

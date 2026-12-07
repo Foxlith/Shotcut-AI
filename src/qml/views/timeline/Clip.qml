@@ -29,6 +29,10 @@ Rectangle {
     property int outPoint: 0
     property int clipDuration: 0
     property int clipStart: 0
+    // Prefix sum of durations. The delegate reads model.start until the first
+    // layout stores it here, so a new clip does not paint at frame 0.
+    property int laidOutStart: 0
+    property bool hasLaidOutStart: false
     property bool isBlank: false
     property bool isAudio: false
     property bool isTransition: false
@@ -104,7 +108,7 @@ Rectangle {
     // Selected: 1 px accent border (plus the ring drawn by the timeline), light gray for a
     // group; hover: the kind border 15 % brighter.
     readonly property color frameColor: (selected || Drag.active || trackIndex != originalTrackIndex) ? (group < 0 ? root.accentColor : root.groupSelectionColor) : clipNameHover.containsMouse ? Qt.lighter(clipBorderColor, 1.15) : clipBorderColor
-    readonly property real _cornerRadius: 6
+    readonly property real _cornerRadius: settings.timelineRoundedCorners ? 6 : 0
     property real _roundLeft: {
         if (isBlank || !trackRoot || trackRoot.clipCount === 0)
             return 0;
@@ -200,10 +204,17 @@ Rectangle {
             thumbnailsLoaded = true;
     }
 
-    topLeftRadius: _roundLeft
-    bottomLeftRadius: _roundLeft
-    topRightRadius: _roundRight
-    bottomRightRadius: _roundRight
+    // A radius of 0 must stay unset. Qt still uses the rounded-rectangle
+    // border path when a corner radius property is set, and that path draws
+    // the left and right edges thinner than a straight border at high DPI.
+    function optionalCornerRadius(radius) {
+        return radius > 0 ? radius : undefined;
+    }
+
+    topLeftRadius: optionalCornerRadius(_roundLeft)
+    bottomLeftRadius: optionalCornerRadius(_roundLeft)
+    topRightRadius: optionalCornerRadius(_roundRight)
+    bottomRightRadius: optionalCornerRadius(_roundRight)
     onElidedChanged: considerThumbnails()
     Component.onCompleted: considerThumbnails()
 
@@ -568,19 +579,18 @@ Rectangle {
 
             ToolTip {
                 visible: adjustGainEnabled && (parent.containsMouse || parent.dragging)
-                text: clipRoot.quantizedGain(clipRoot.gain).toFixed(1) + ' dB' + (parent.dragging ? '' : "\n" +
-                    qsTr('Hold %1 to adjust\n%1 double-click to reset').arg(application.OS === 'macOS' ? '⌥⌘' : 'Ctrl+Alt'))
+                text: clipRoot.quantizedGain(clipRoot.gain).toFixed(1) + ' dB' + (parent.dragging ? '' : "\n" + qsTr('Hold %1 to adjust\n%1 double-click to reset').arg(application.OS === 'macOS' ? '⌥⌘' : 'Ctrl+Alt'))
                 delay: parent.pressed ? 0 : 500
                 timeout: parent.pressed ? -1 : 5000
                 onVisibleChanged: {
                     if (visible) {
-                        let point = application.mousePos;
-                        point = parent.mapFromGlobal(point.x, point.y);
-                        x = point.x + 20;
-                        y = Math.max(point.y - 20, 0);
+                        const mouse = application.mousePos;
+                        // QQuickItem.mapFromGlobal() ignores the QQuickWidget offset in Qt 6.12, but mapToGlobal() does not.
+                        const origin = parent.mapToGlobal(0, 0);
+                        x = mouse.x - origin.x + 20;
+                        y = Math.max(mouse.y - origin.y - 20, 0);
                     }
                 }
-
             }
         }
     }
@@ -1056,13 +1066,14 @@ Rectangle {
 
     Rectangle {
         anchors.fill: parent
+        visible: settings.timelineRoundedCorners
         color: 'transparent'
         border.color: clipRoot.frameColor
         border.width: (isBlank && !selected) ? 0 : 1
-        topLeftRadius: clipRoot.topLeftRadius
-        bottomLeftRadius: clipRoot.bottomLeftRadius
-        topRightRadius: clipRoot.topRightRadius
-        bottomRightRadius: clipRoot.bottomRightRadius
+        topLeftRadius: optionalCornerRadius(_roundLeft)
+        bottomLeftRadius: optionalCornerRadius(_roundLeft)
+        topRightRadius: optionalCornerRadius(_roundRight)
+        bottomRightRadius: optionalCornerRadius(_roundRight)
         z: 10
     }
 }

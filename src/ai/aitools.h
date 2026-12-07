@@ -70,7 +70,10 @@ private:
     /// Runs \a body unless another call is running.
     Mcp::ToolResult run(const std::function<Mcp::ToolResult()> &body);
     /// Like run(), as one undo step named "AI: \a title" (dropped when nothing changed).
-    Mcp::ToolResult edit(const QString &title, const std::function<Mcp::ToolResult()> &body);
+    /// With \a rollbackOnError, a failed \a body leaves no change at all.
+    Mcp::ToolResult edit(const QString &title,
+                         const std::function<Mcp::ToolResult()> &body,
+                         bool rollbackOnError = false);
 
     bool m_busy{false};
 };

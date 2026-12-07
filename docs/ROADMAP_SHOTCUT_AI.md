@@ -200,79 +200,94 @@ usa.
 | **Fase 11** | Línea de tiempo al estilo CapCut (pedida por Fox el 27/11/2026): Ctrl+B, Q y W; vista previa al pasar el ratón; guía del imán; duración en el clip. Estudio: [estudio-capcut-linea-de-tiempo.md](estudio-capcut-linea-de-tiempo.md) | ✅ Hecha |
 | **Entrega UX** | Para quien no sabe editar (pedida por Fox el 27/11/2026): panel *Asistente IA*, *Conectar con Claude* en un clic, recetas MCP, instrucciones para principiantes, Python incluido, `Shotcut AI.exe` con icono e instalador con acceso directo. Guía: [guia-principiante.md](guia-principiante.md) | ✅ Hecha (Fase 10 de `plan.md`) |
 | **Mantenimiento** (propuesta del 06/12/2026) | Arreglos rápidos (Exportar siempre visible), sincronizar con el Shotcut oficial, una release por cada fusión y botón «Actualizar». Ver [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md) | Pendiente de decisión de Fox |
-| Entrega 2 | 3.1 exportar (YouTube 1080p/4K y borrador), 3.2 transiciones, 3.3 títulos, 3.5 volumen y normalización, 3.9 marcadores | Pendiente |
-| Entrega 3 | Fase 2: EditPlan v1, validador, `apply_edit_plan` (un *undo*), `export_edit_plan`, `dry_run` | Pendiente |
+| Entrega 2 | 3.1 exportar (YouTube 1080p/4K y borrador), 3.2 transiciones, 3.3 títulos, 3.5 volumen y normalización, 3.9 marcadores | ✅ Hecha (Etapa 3 de [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md)): `export_video`, `get_jobs`, `add_transition`, `add_title`, `set_volume`, `normalize_audio`, `add_marker`, `list_markers`. Falta el *ducking* (Entrega 4) |
+| Entrega 3 | Fase 2: EditPlan v1, validador, `apply_edit_plan` (un *undo*), `export_edit_plan`, `dry_run` | Hecha (Etapa 4, dic. 2026) |
 | Entrega 4 | Fase 4 + 3.4 subtítulos, 3.6 velocidad, 3.7 reencuadre (9:16), 3.8 color, *ducking* | Pendiente |
 | Entrega 5 | Fase 5: brief, Skill `editor-video`, estilos, plugin de Claude Code; voz local (Piper) | Pendiente |
 | Entrega 6 | Fase 6: encargos de prueba, *runner* y rúbrica | Pendiente |
 
 ### Fase 2 — Plan de edición (formato declarativo)
 
-- [ ] **2.1** Definir el esquema **EditPlan v1** en JSON Schema (ver [sección 5](#5-borrador-del-formato-editplan-v1)).
-- [ ] **2.2** Validador: comprueba que las rutas existen, que las entradas y salidas caben en la
+- [x] **2.1** Definir el esquema **EditPlan v1** en JSON Schema (ver [sección 5](#5-borrador-del-formato-editplan-v1)).
+- [x] **2.2** Validador: comprueba que las rutas existen, que las entradas y salidas caben en la
       duración y que las pistas son coherentes. Devuelve errores claros que la IA pueda corregir.
-- [ ] **2.3** Decidir dónde se aplica el plan: dentro de Shotcut (C++, nueva herramienta
+- [x] **2.3** Decidir dónde se aplica el plan: dentro de Shotcut (C++, nueva herramienta
       `apply_edit_plan`) o en Python (plan → `.mlt` → `open_project`). Documentar la decisión y el
       porqué.
-- [ ] **2.4** Implementar `apply_edit_plan(plan)` como **un solo paso deshacible**.
+- [x] **2.4** Implementar `apply_edit_plan(plan)` como **un solo paso deshacible**.
   - *Acepta si:* un plan con 3 pistas, 10 clips, 2 textos y música se aplica, se ve bien en la línea
     de tiempo y un solo `undo` lo revierte.
-- [ ] **2.5** `export_edit_plan()`: lee el proyecto actual y lo convierte en EditPlan (ida y vuelta).
-- [ ] **2.6** Modo **simulación** (`dry_run: true`): muestra qué haría sin tocar el proyecto.
+- [x] **2.5** `export_edit_plan()`: lee el proyecto actual y lo convierte en EditPlan (ida y vuelta).
+- [x] **2.6** Modo **simulación** (`dry_run: true`): muestra qué haría sin tocar el proyecto.
 
 ### Fase 3 — Herramientas de acabado profesional
 
-- [ ] **3.1** **Exportar/renderizar** con perfiles: `youtube_1080p`, `youtube_4k`, `reel_9x16`,
+- [x] **3.1** **Exportar/renderizar** con perfiles: `youtube_1080p`, `youtube_4k`, `reel_9x16`,
       `borrador_rapido` (baja resolución). Debe informar del progreso y del archivo final.
-- [ ] **3.2** **Transiciones** entre clips: fundido cruzado, barrido y corte seco, con duración.
-- [ ] **3.3** **Textos y títulos** con estilo: fuente, tamaño, color, posición, fondo, animación de
+- [x] **3.2** **Transiciones** entre clips: fundido cruzado, barrido y corte seco, con duración.
+- [x] **3.3** **Textos y títulos** con estilo: fuente, tamaño, color, posición, fondo, animación de
       entrada y salida.
-- [ ] **3.4** **Subtítulos** a partir de la transcripción (Fase 1.5), con estilos (clásico, "reel"
+- [x] **3.4** **Subtítulos** a partir de la transcripción (Fase 1.5), con estilos (clásico, "reel"
       con palabra resaltada).
-- [ ] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
+- [x] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
       normalización a −14 LUFS para redes.
-- [ ] **3.6** **Velocidad:** cámara lenta, acelerado y rampa de velocidad.
-- [ ] **3.7** **Encuadre y reencuadre:** convertir 16:9 a 9:16 siguiendo al sujeto, zoom/*Ken Burns*,
+- [x] **3.6** **Velocidad:** cámara lenta, acelerado y rampa de velocidad.
+- [x] **3.7** **Encuadre y reencuadre:** convertir 16:9 a 9:16 siguiendo al sujeto, zoom/*Ken Burns*,
       imagen dentro de imagen.
-- [ ] **3.8** **Color:** LUTs y ajustes básicos (exposición, contraste, saturación, temperatura).
-- [ ] **3.9** **Marcadores** en la línea de tiempo, para que la IA y el usuario anoten momentos.
+- [x] **3.8** **Color:** LUTs y ajustes básicos (exposición, contraste, saturación, temperatura).
+- [x] **3.9** **Marcadores** en la línea de tiempo, para que la IA y el usuario anoten momentos.
 
 ### Fase 4 — Bucle de revisión: la IA verifica su trabajo
 
-- [ ] **4.1** `render_preview(range?)`: borrador rápido en baja resolución de todo o de un tramo.
-- [ ] **4.2** `review_timeline()`: hoja de miniaturas de la línea de tiempo con los puntos de corte
+- [x] **4.1** `render_preview(range?)`: borrador rápido en baja resolución de todo o de un tramo.
+- [x] **4.2** `review_timeline()`: hoja de miniaturas de la línea de tiempo con los puntos de corte
       marcados, más un informe de audio (silencios inesperados, saturación, niveles).
-- [ ] **4.3** Lista de comprobación automática: sin huecos negros no deseados, sin clips
+- [x] **4.3** Lista de comprobación automática: sin huecos negros no deseados, sin clips
       superpuestos por error, textos dentro de la zona segura, duración objetivo cumplida y audio
       sin saturar.
-- [ ] **4.4** Flujo en el Skill: *planificar → aplicar → previsualizar → revisar → corregir* (máximo
+- [x] **4.4** Flujo en el Skill: *planificar → aplicar → previsualizar → revisar → corregir* (máximo
       N iteraciones) → entregar.
+
+- **Hecho en la Etapa 6 (dic. 2026):**
+  - 3.4 y 4.x: `add_subtitles`, `render_preview` (hoja de contactos, y borrador con `export_video draft`) y `review_timeline` (negros, cortes de un instante, textos cortos o a la vez, audio y final, más una lista de comprobación);
+  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada. En la Etapa 8, con `follow`, el encuadre sigue al sujeto de cada plano; `ken_burns` y `picture_in_picture` completan el punto.
+- **Hecho en la Etapa 7 (dic. 2026):**
+  - 3.6: `set_clip_speed` (de 0,1x a 20x, como el campo *Velocidad* de Shotcut) y `speed_ramp` (tramos cortos con velocidades graduales; funciona con cualquier vídeo, a diferencia de *Time Remap*, que no admite archivos con B-frames). Los clips del EditPlan aceptan `speed` y `keep_pitch`, y `export_edit_plan` los devuelve.
+  - 3.8: `adjust_color` (brillo, contraste, saturación, temperatura y LUT 3D, en un clip o en todo el vídeo) con los filtros de Shotcut; en el EditPlan, `grade`. El brillo hace de exposición.
 
 ### Fase 5 — Del texto al vídeo: guion, escenas y estilos
 
-- [ ] **5.1** Formato de **Brief** (lo que escribe el usuario): objetivo, público, duración, formato,
+- [x] **5.1** Formato de **Brief** (lo que escribe el usuario): objetivo, público, duración, formato,
       tono, guion o escenas, material disponible y restricciones. Ver [sección 6](#6-borrador-del-formato-brief).
-- [ ] **5.2** **Skill `editor-video`** para Claude Code (`SKILL.md`): cómo leer un brief, analizar el
+- [x] **5.2** **Skill `editor-video`** para Claude Code (`SKILL.md`): cómo leer un brief, analizar el
       material, elegir tomas, construir el EditPlan, revisar y entregar. Incluye reglas de oficio
       (ver [sección 7](#7-reglas-de-oficio-para-el-skill)).
-- [ ] **5.3** **Estilos** como archivos reutilizables (`estilos/*.json` + descripción): `reel_dinamico`,
+- [x] **5.3** **Estilos** como archivos reutilizables (`estilos/*.json` + descripción): `reel_dinamico`,
       `vlog`, `tutorial`, `entrevista`, `trailer`, `corporativo`. Cada uno define ritmo, transiciones,
       tipografía, subtítulos y tratamiento de audio.
-- [ ] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
+- [x] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
       los clips que mejor encajan con cada escena, usando transcripción y descripciones visuales.
-- [ ] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
+- [x] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
       imágenes o vídeo generados. Cada generador como un MCP aparte y sustituible.
-- [ ] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
+- [x] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
       comando.
+
+- **Hecho:**
+  - 5.1 (`ai/plugin/skills/editor-video/brief.md`), 5.2 (Skill), 5.3 (6 estilos en `estilos/`) y 5.6 (plugin `ai/plugin` y `.claude-plugin/marketplace.json`);
+  - 5.4 en la Etapa 8: `match_script` en `shotcut-analysis`. Para cada escena del guion, propone tomas por lo que se dice (transcripciones), por los nombres de archivos y carpetas, y por las descripciones visuales que dé la IA tras mirar las hojas de miniaturas. Cada toma se usa una vez y lleva su razón.
+  - 5.5 en la Etapa 8: `shotcut-generate`, un servidor MCP aparte y sustituible.
+    - `voice_over` lee un texto con las voces del propio ordenador, sin Internet: la voz de Windows, `say` en macOS o `espeak-ng` en Linux.
+    - `background_music` crea música de fondo libre de derechos (tranquila, animada o tensa) de la duración pedida.
+    - Las imágenes y el vídeo generados quedan para un generador externo que se pueda conectar igual.
 
 ### Fase 6 — Calidad y evaluación
 
-- [ ] **6.1** Conjunto de **15–20 encargos de prueba** en `evals/` (brief + material + criterios de
+- [x] **6.1** Conjunto de **15–20 encargos de prueba** en `evals/` (brief + material + criterios de
       éxito).
-- [ ] **6.2** Script que ejecuta los encargos y guarda los resultados (plan, render y tiempo).
-- [ ] **6.3** Rúbrica de puntuación: cumple la duración, respeta el guion, cortes limpios, audio
+- [x] **6.2** Script que ejecuta los encargos y guarda los resultados (plan, render y tiempo).
+- [x] **6.3** Rúbrica de puntuación: cumple la duración, respeta el guion, cortes limpios, audio
       correcto, subtítulos sincronizados y estética del estilo.
-- [ ] **6.4** Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
+- [ ] **6.4** (Herramienta lista: `--grade` puntúa el plan de cualquier IA, y `run_ai_evals.py` ejecuta los encargos con Claude y, con `--provider openai`, con cualquier API compatible con OpenAI (OpenAI, Gemini, OpenRouter, `llama.cpp`). Con una API simulada, 16/16. Falta ejecutarlo con claves reales, que tiene Fox.) Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
       solo modelo.
 
 ---
@@ -420,5 +435,6 @@ Puntos de partida que el Skill `editor-video` debe aplicar salvo que el brief di
 | 28/09/2026 | Decisiones | Por entregas con PR; todo en `Shotcut-AI`; todo local; YouTube 16:9 primero; EditPlan en C++ |
 | 28/09/2026 | Entrega 1 (Fase 0) | `docs/build-windows.md`, `scripts/sc.py`, muestras sintéticas y los 4 problemas de la sección 2 resueltos |
 | 28/09/2026 | Entrega 1 (Fase 1) | `shotcut-analysis` con 11 herramientas. En pruebas: cortes al fotograma exacto, silencios a ±0,1 s, tempo ±2 BPM, volumen ±1 dB. `whisper-cli` en el zip (vuelve *Speech to Text*) |
+| 06/12/2026 | Entrega 2 | 8 herramientas para terminar un vídeo; 41 en total. Exporta un MP4 de verdad y `get_jobs` lo sigue. Probado en la app real y en la prueba en vivo del CI |
 | 06/12/2026 | Análisis y rutas | Estado del proyecto, 143 commits oficiales sin traer (con *Coproducer* y MCP propios), Exportar oculto a 1280 px en español, la IA aún no exporta. Propuesta de etapas y botón «Actualizar» ([analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md)) |
 | 27/11/2026 | Entrega UX | Panel *Asistente IA* (estado de la IA con colores, *Conectar con Claude* en un clic, 7 peticiones para copiar y *Lo que cambió la IA* con *Deshacer este paso*), 7 recetas MCP e instrucciones para principiantes, encender y apagar sin reiniciar, botón **IA** que nunca deja fuera a *Exportar*, Python incluido, `Shotcut AI.exe` con icono en lugar del `.bat` e instalador que pregunta por el acceso directo en el escritorio. Probado en la app real en Linux y en el build de Windows (instalador, accesos directos, lanzador y Python incluido). Queda la prueba con alguien que no edita ([guia-principiante.md](guia-principiante.md)) |

@@ -1,0 +1,8 @@
+{
+  "name": "shotcut-ai",
+  "version": "1.0.0",
+  "description": "Edita vídeos en Shotcut AI desde Claude Code: el servidor MCP de la app y la Skill editor-video con reglas de oficio y estilos.",
+  "author": {"name": "Foxlith"},
+  "homepage": "https://github.com/Foxlith/Shotcut-AI",
+  "license": "GPL-3.0"
+}

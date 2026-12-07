@@ -430,6 +430,11 @@ QWidget#workspaceSwitcher QToolButton:disabled {
     color: #5F6672;
 }
 
+/* Narrow windows: MainWindow::adjustMainToolbar() sets compact so that Export fits */
+QWidget#workspaceSwitcher[compact="true"] QToolButton {
+    padding: 5px 7px;
+}
+
 /* Secondary button: Jobs */
 /* Undo/Redo follow "Show Text Under Icons": compact so that the text fits the bar */
 QToolButton#undoButton,

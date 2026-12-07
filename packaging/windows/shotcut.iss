@@ -1,5 +1,5 @@
 ; -- shotcut.iss --
-; Copyright (c) 2024-2025 Meltytech, LLC
+; Copyright (c) 2024-2026 Meltytech, LLC
 
 ; This program is free software: you can redistribute it and/or modify
 ; it under the terms of the GNU General Public License as published by
@@ -18,8 +18,10 @@
 AppVersion=YY.MM.DD
 AppPublisher=Meltytech
 AppName=Shotcut
-WizardStyle=modern
+WizardStyle=modern dynamic
 DefaultDirName={autopf}\Shotcut
+; Handled in NextButtonClick(wpSelectDir) after ensuring a \Shotcut subdirectory.
+DirExistsWarning=no
 ; Since no icons will be created in "{group}", we don't need the wizard
 ; to ask for a Start Menu folder name:
 DisableProgramGroupPage=yes
@@ -41,7 +43,8 @@ AppMutex="Meltytech Shotcut Running Mutex"
 OutputBaseFilename=shotcut-setup
 UninstallDisplayName=Shotcut
 VersionInfoCopyright="Copyright (c) 2012-2026 Meltytech, LLC"
-WizardSmallImageFile="shotcut-logo-64.bmp"
+WizardSmallImageFile="shotcut-logo-64.png"
+WizardSmallImageFileDynamicDark="shotcut-logo-64.png"
 WizardImageStretch=yes
 ShowLanguageDialog=no
 
@@ -53,6 +56,7 @@ en.StartMenu=Create Start Menu Shortcut
 en.AssociateMltXml=Associate *.mlt files with Shotcut
 en.DesktopIcon=Create Desktop Shortcut (Icon)
 en.ClearShotcutSettings=Remove Shotcut Settings From Registry
+en.RemoveOldProgramFiles=Remove Old Program Files
 en.InstallingShotcut=Installing Shotcut...
 en.StartShotcut=Start Shotcut
 
@@ -60,7 +64,14 @@ en.StartShotcut=Start Shotcut
 Name: startMenu; Description: "{cm:StartMenu}"
 Name: associateExtension; Description: "{cm:AssociateMltXml}"; Check: IsAdminInstallMode
 Name: desktopIcon; Description: "{cm:DesktopIcon}"; Flags: unchecked
+Name: removeOldProgramFiles; Description: "{cm:RemoveOldProgramFiles}"; Check: CanRemoveOldProgramFiles
 Name: removeSettings; Description: "{cm:ClearShotcutSettings}"; Flags: unchecked
+
+; Only when upgrading an existing Shotcut installation in a "Shotcut"
+; directory, including files left by an installer this uninstaller no
+; longer tracks. Remove that directory before the new tree is copied.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}"; Tasks: removeOldProgramFiles; Check: CanRemoveOldProgramFiles
 
 [Files]
 Source: "Shotcut\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs uninsremovereadonly
@@ -86,6 +97,69 @@ var
 procedure RemoveShotcutSettings();
 begin
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Meltytech\Shotcut');
+end;
+
+function IsShotcutInstallDir(const Dir: String): Boolean;
+begin
+  Result := FileExists(AddBackslash(Dir) + 'shotcut.exe');
+end;
+
+function HasShotcutDirName(const Dir: String): Boolean;
+begin
+  Result := CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Dir)), 'Shotcut') = 0;
+end;
+
+function IsSameDir(const Dir, ConstantName: String): Boolean;
+begin
+  Result :=
+    CompareText(
+      RemoveBackslashUnlessRoot(Dir),
+      RemoveBackslashUnlessRoot(ExpandConstant(ConstantName))) = 0;
+end;
+
+function CanRemoveOldProgramFiles(): Boolean;
+var
+  Dir: String;
+begin
+  Result := False;
+  Dir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if not IsShotcutInstallDir(Dir) then
+    Exit;
+  { Require an existing Shotcut installation inside a "Shotcut" directory,
+    and refuse redirected user folders even if named "Shotcut". }
+  Result :=
+    HasShotcutDirName(Dir) and
+    (not IsSameDir(Dir, '{userdocs}')) and
+    (not IsSameDir(Dir, '{commondocs}')) and
+    (not IsSameDir(Dir, '{userdesktop}')) and
+    (not IsSameDir(Dir, '{commondesktop}'));
+  if not Result then
+    Log('Not removing "' + Dir + '" because it is not a Shotcut application directory');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Dir: String;
+begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+  begin
+    Dir := RemoveBackslashUnlessRoot(WizardDirValue);
+    if (not IsShotcutInstallDir(Dir)) and (not HasShotcutDirName(Dir)) then
+    begin
+      Dir := AddBackslash(Dir) + 'Shotcut';
+      WizardForm.DirEdit.Text := Dir;
+    end;
+    if DirExists(Dir) and (not IsShotcutInstallDir(Dir)) then
+    begin
+      Result :=
+        SuppressibleMsgBox(
+          FmtMessage(SetupMessage(msgDirExists), [Dir]),
+          mbConfirmation,
+          MB_YESNO,
+          IDYES) = IDYES;
+    end;
+  end;
 end;
 
 procedure InitializeWizard();

@@ -262,7 +262,8 @@ class TestPhase5Timeline(unittest.TestCase):
                              ("image", "['#34275A', '#8E6FE0', '#EEE8FF', '#C9B8FF']"),
                              ("audio", "['#0F3B35', '#2BB596', '#E6FFF8', '#A8E6D6']")):
             self.assertIn(f'"{kind}": {colors}', self.clip)
-        self.assertIn("readonly property real _cornerRadius: 6", self.clip)
+        # Upstream added Settings > Timeline > Rounded Corners (on by default); Grafito keeps 6.
+        self.assertIn("readonly property real _cornerRadius: settings.timelineRoundedCorners ? 6 : 0", self.clip)
         self.assertIn("readonly property color waveformColor: isAudio ? '#3DD6B0' : clipBorderColor", self.clip)
         self.assertIn("opacity: isTrackMute ? 0.2 : 0.85", self.clip)
         self.assertIn("fillColor: clipRoot.waveformColor", self.clip)

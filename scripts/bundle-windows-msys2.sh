@@ -68,6 +68,16 @@ if [ -f "$PREFIX/bin/whisper-cli.exe" ]; then
     done
 fi
 
+echo "== Local AI model server (llama.cpp) for the AI chat (Coproducer)"
+# LocalLlamaServerProvider looks for llama-server.exe next to shotcut.exe. Its ggml
+# backends are the ones copied for whisper-cli; the DLL pass below adds the rest.
+if [ -f "$PREFIX/bin/llama-server.exe" ]; then
+    cp -v "$PREFIX/bin/llama-server.exe" "$DIST/bin/"
+    for dll in "$PREFIX"/bin/*ggml-cpu*.dll "$PREFIX"/bin/*ggml-vulkan*.dll; do
+        if [ -e "$dll" ] && [ ! -e "$DIST/bin/$(basename "$dll")" ]; then cp -v "$dll" "$DIST/bin/"; fi
+    done
+fi
+
 echo "== DLLs"
 # ldd lists the whole dependency tree of each binary; keep the ones from the MSYS2
 # prefix and repeat until nothing new is copied (the copied DLLs are scanned too).

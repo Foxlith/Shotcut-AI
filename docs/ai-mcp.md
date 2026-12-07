@@ -152,8 +152,78 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `set_filter_param` | Cambia parámetros de un filtro de un clip. |
 | `set_filter_enabled` | Activa o desactiva un filtro de un clip. |
 | `remove_filter` | Quita un filtro de un clip. |
+| `export_video` | Exporta la línea de tiempo a un MP4 en segundo plano, con el perfil `youtube_1080p`, `youtube_4k` o `draft` (360p rápido para revisar). Respeta la forma del proyecto: uno vertical sale vertical. Por defecto lo guarda en la carpeta Vídeos con el nombre del proyecto y no sobrescribe sin `overwrite`. |
+| `get_jobs` | Trabajos en segundo plano (exportaciones…): estado (`pending`, `running`, `done`, `failed`…), progreso, archivo y, si falla, el final del registro. |
+| `add_transition` | Fundido cruzado (con el audio mezclado) entre un clip y el anterior de su pista; los siguientes se mueven a la izquierda para no dejar hueco. |
+| `add_title` | Texto sobre el vídeo desde un tiempo y durante un rato, arriba, en el centro o abajo, en una pista «Títulos» que crea si no existe; color y fondo opcionales. |
+| `set_volume` | Cambia el volumen de un clip en dB (filtro *Ganancia / Volumen*; si ya lo tiene, cambia el mismo). |
+| `normalize_audio` | Iguala la sonoridad de un clip a −14 LUFS (u otro valor) con *Normalizar: una pasada*. |
+| `add_marker` | Pone un marcador (o un rango) en la línea de tiempo con una nota. |
+| `list_markers` | Marcadores de la línea de tiempo: texto, inicio, fin y color. |
+| `apply_edit_plan` | Monta una edición entera desde un **EditPlan v1** (clips con entrada/salida, fundidos cruzados, fundidos, volumen, filtros, textos, marcadores y, si se pide, la exportación) en **una sola llamada y un solo paso de deshacer**. Primero revisa el plan: si algo está mal no cambia nada y dice dónde y cómo arreglarlo. Con `dry_run` solo lo revisa y cuenta lo que haría. |
+| `export_edit_plan` | El proyecto actual como EditPlan v1, para cambiarlo y volver a aplicarlo con `mode: replace`. |
+| `render_preview` | Hoja de contactos del montaje: N fotogramas repartidos por toda la línea de tiempo (o un tramo) en una sola imagen, con su tiempo, para revisarlo de un vistazo antes de exportar. |
+| `review_timeline` | Revisa el montaje como un editor y lista qué arreglar, con su tiempo y cómo: tramos en negro, cortes de menos de 0,4 s, textos demasiado cortos para leerse o a la vez, sonido después de la imagen o música que se acaba antes, pistas silenciadas u ocultas con clips, ganancia excesiva y final sin fundido. Incluye una lista de comprobación final. |
+| `add_subtitles` | Subtítulos quemados con estilo: una pista de subtítulos nueva (panel *Subtítulos*) y el filtro *Quemar subtítulos* en la salida. Acepta los segmentos de `transcribe`; `words_per_item` los parte en trozos cortos como en los *reels*. |
+| `reframe_vertical` | Versión vertical (9:16) para Reels, Shorts o TikTok: un proyecto nuevo junto al actual donde cada clip llena el cuadro, y lo abre. Con `follow` el encuadre de cada clip sigue a su sujeto (lo que se mueve, las personas) como lo haría un cámara: con calma y saltando solo en los cortes; sin él, va centrado. El original no cambia; hay que guardarlo antes. |
+| `set_clip_speed` | Cámara lenta o acelerado de un clip de vídeo o audio (de 0,1x a 20x), como el campo *Velocidad* de sus *Propiedades*: usa el mismo trozo del archivo, así que el clip se alarga o se acorta, y conserva sus filtros. Por defecto mueve los clips siguientes de la pista (`ripple`) y mantiene el tono de las voces (`keep_pitch`). |
+| `speed_ramp` | Rampa de velocidad: la velocidad cambia poco a poco entre puntos (por ejemplo normal → cámara lenta → rápido). Parte el clip en tramos cortos, cada uno a su velocidad, así que funciona con cualquier vídeo y cada tramo se puede retocar. |
+| `ken_burns` | Movimiento lento en un clip, sobre todo en fotos: acercarse o alejarse de un punto (`zoom_in`, `zoom_out`) o recorrerla (`pan_left`, `pan_right`), con *Tamaño, posición y rotación*. |
+| `picture_in_picture` | Imagen dentro de imagen: el clip se ve pequeño en una esquina (o en el centro) sobre el vídeo de debajo, por ejemplo la cara sobre una grabación de pantalla. Avisa si no hay nada debajo. |
+| `adjust_color` | Corrige o da estilo al color de un clip o de todo el vídeo (`whole_video`): brillo, contraste y saturación (de −100 a 100; saturación −100 es blanco y negro), temperatura en Kelvin (6500 neutro; menos calienta la imagen, más la enfría) y una LUT 3D (`.cube`). Usa los filtros de Shotcut (*Brillo*, *Contraste*, *Saturación*, *Balance de blancos* y *LUT (3D)*): llamarla otra vez cambia los mismos y se pueden ajustar en *Filtros*. |
 
-Exportar vídeo desde la IA llegará en una entrega posterior.
+### Estilos de texto
+
+`add_title`, los textos del EditPlan (`"style"`) y `add_subtitles` comparten cuatro estilos:
+- `classic`: blanco con contorno oscuro (por defecto);
+- `bold`: letras grandes amarillas con contorno negro, para *reels*;
+- `boxed`: blanco sobre una caja oscura, se lee bien sobre vídeo cargado;
+- `minimal`: letras finas con sombra suave.
+
+Un `color` o un `background` indicados mandan sobre el estilo. `export_edit_plan` devuelve el estilo de cada texto.
+
+### EditPlan v1: una edición entera en una llamada
+
+En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo construye. Los tiempos van en segundos (o un *timecode*); `in` y `out` son del archivo; los clips de una pista van uno detrás de otro salvo que lleven `start`; los textos siempre llevan `start`.
+
+```json
+{
+  "version": 1,
+  "mode": "replace",
+  "media": {"a": {"path": "C:/Videos/playa.mp4"}, "m": {"path": "C:/Musica/verano.mp3"}},
+  "tracks": [
+    {"type": "video", "items": [
+      {"media": "a", "in": 3.2, "out": 6, "fade_in": 0.5},
+      {"media": "a", "in": 10, "out": 13.5,
+       "transition_in": {"type": "crossfade", "duration": 0.5},
+       "filters": [{"id": "brightness", "params": {"level": 1.1}}]}]},
+    {"type": "text", "items": [{"text": "Verano 2026", "start": 0, "end": 2.5, "position": "center"}]},
+    {"type": "audio", "items": [{"media": "m", "out": 6, "volume_db": -12, "fade_out": 2}]}
+  ],
+  "markers": [{"time": 3, "text": "clímax"}],
+  "export": {"profile": "draft"}
+}
+```
+
+- `mode`: `replace` (el plan es la edición entera; las pistas son V1, V2… y A1, A2… en el orden del plan) o `add` (añade a lo que hay; `"track": "V1"` continúa esa pista, y un fundido cruzado puede empezar sobre su último clip). Si la línea de tiempo tiene clips, hay que decirlo.
+- `media`: claves cortas para los archivos; un clip también acepta un id como `m1` (de `get_timeline`) o una ruta absoluta.
+- Clips: `media`, `in`, `out` (o `duration`), `start`, `transition_in` (`crossfade` o `cut`, con `duration`), `fade_in`, `fade_out`, `volume_db`, `loudness_lufs`, `filters` (ids de `list_filters`), `speed` (con `keep_pitch`; `in` y `out` siguen siendo del archivo, así que el clip dura `(out − in) / speed`) y `grade` (el color, con las claves de `adjust_color`: `{"saturation": 20, "temperature": 5500}`).
+- Textos (en pistas `text` o `video`): `text`, `start`, `end` (o `duration`), `position` (`top`, `center`, `bottom`), `color` y `background`.
+- `project` es opcional: un plan no cambia el modo de vídeo; si no coincide, o si `target_duration` no cuadra, la respuesta lo avisa.
+- Aún no: subtítulos (se ponen con `add_subtitles`) y *ducking*; el plan los rechaza con un mensaje claro.
+- Si algo falla a mitad (por ejemplo, un filtro que solo se puede poner una vez), Shotcut AI deshace lo hecho: o se aplica todo o nada.
+
+**Evals:** `ai/evals/` tiene 16 encargos con su plan de referencia y comprobaciones (duración, clips, fundidos, textos y estilo, música, tramos, marcadores, filtros, velocidad, sonoridad, exportación o lo que diga `review_timeline`); 5 tienen también la versión clip a clip. `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta en la app abierta (el CI de Linux también):
+- con el plan: **16/16, una llamada por encargo**;
+- clip a clip: 30 llamadas y 29 pasos para 5 encargos.
+
+Más opciones:
+- `--save-dir` guarda el plan y una hoja de contactos de cada uno;
+- `--grade plan.json --task id` puntúa un plan escrito por cualquier IA;
+- `scripts/run_ai_evals.py` hace que **Claude** ejecute los encargos solo, con la Skill y las herramientas MCP (`--without-plan` le quita `apply_edit_plan`, para comparar).
+- Con `--provider openai --model … [--base-url …] [--api-key-env …]` hace lo mismo con **otra IA**: OpenAI, Gemini (su API compatible), OpenRouter o un `llama.cpp` local. Así se comprueba que Shotcut AI no depende de un solo modelo (6.4).
+
+Rúbrica: [ai/evals/RUBRICA.md](../ai/evals/RUBRICA.md).
 
 ### Ejemplos de peticiones
 
@@ -161,6 +231,52 @@ Exportar vídeo desde la IA llegará en una entrega posterior.
 - «Divide el segundo clip de V1 en el segundo 12 y quita la parte final.»
 - «Pon un fundido de entrada de 1 segundo al primer clip y enséñame cómo queda en el segundo 0.5.»
 - «Añade el filtro de brillo al clip de A1… perdón, al de V1, y súbelo a 1.3.»
+
+## Skill `editor-video` y plugin de Claude Code
+
+`ai/plugin` empaqueta lo que Claude necesita para editar bien:
+- el servidor MCP de la app (`.mcp.json`, `http://127.0.0.1:9999/mcp`);
+- la Skill **`editor-video`**: cómo leer un encargo, mirar el material, montar con un EditPlan, revisar con `review_timeline` y `render_preview`, y entregar, con las reglas de oficio;
+- una plantilla de *brief*;
+- 6 estilos (`reel_dinamico`, `vlog`, `tutorial`, `entrevista`, `trailer`, `corporativo`) con su ritmo, sus transiciones, sus textos, sus subtítulos y su audio.
+
+En Claude Code:
+
+```
+/plugin marketplace add Foxlith/Shotcut-AI
+/plugin install shotcut-ai@shotcut-ai
+```
+
+Para Claude Desktop, sube la carpeta `ai/plugin/skills/editor-video` como Skill (*Ajustes > Capacidades*) además de conectar la app con *Conectar con Claude*.
+
+## Chat dentro de la app (Etapa 5)
+
+El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, sin Claude Desktop ni ningún otro programa:
+
+- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **52 herramientas** de Shotcut AI y las 4 del servidor oficial.
+  - Las herramientas se ejecutan **dentro de la app** con el mismo código que el servidor MCP (no hace falta que el servidor esté activado).
+  - Cada cambio es un paso «IA: …» que aparece en el chat y en *Lo que cambió la IA*.
+- **Análisis de medios:** con Claude, el panel arranca también `shotcut-analysis` (silencios, transcripción, escenas, sonoridad…) y le da sus 12 herramientas (`get_jobs` se llama allí `analysis_get_jobs`), así que *«quita los silencios»* funciona sin otro programa. También arranca los generadores de `shotcut-generate` (`generate_voice_over`, `generate_background_music`…), así que *«pon música animada debajo»* crea la música y la coloca.
+- **Caché de prompts:** un punto de caché tras las herramientas y las instrucciones, que no cambian, y la caché automática para la conversación, que crece en el bucle de herramientas.
+- **Razonamiento:** en el bucle, los bloques de razonamiento vuelven a la API tal cual, con su firma.
+- **Entradas de herramientas en *streaming*:** el JSON se comprueba de forma estricta y una entrada rota vuelve a Claude como error, sin ejecutarse. Si la respuesta se corta (`max_tokens`) o Claude la rechaza (`refusal`), no se ejecuta nada.
+- **Clave:** la clave se guarda en los ajustes del panel; en Windows va cifrada con DPAPI para el usuario. Si no hay ninguna, se usa `ANTHROPIC_API_KEY`.
+- **Modelo local (llama.cpp) u OpenAI compatible:** reciben 17 herramientas básicas (ver, añadir, cortar, recortar, fundidos, transiciones, títulos, volumen, velocidad, color, exportar y deshacer), porque tienen menos contexto.
+- **Pruebas:**
+  - `tests/test_anthropic_provider.cpp` comprueba la petición y la lectura de un *stream* grabado;
+  - para probar la app sin clave, `SHOTCUT_AI_CLAUDE_URL` apunta el proveedor a un servidor simulado (solo `http://127.0.0.1` o `localhost`).
+
+## Dos servidores MCP: el de Shotcut AI y el del Shotcut oficial
+
+Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene dos servidores MCP, y no se estorban:
+
+| | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
+|---|---|---|
+| Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
+| Herramientas | Las 52 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
+
+Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.
 
 ## Para agentes propios: el WebSocket
 
@@ -188,5 +304,6 @@ Cualquier herramienta de la tabla sirve como `command` (`open` equivale a `open_
 - `tests/test_mcp_protocol.cpp` (QtTest, en el CI de Linux): protocolo, HTTP, reglas de origen, configuraciones de los clientes, recetas y la configuración de Claude Desktop (fusión, copia `.bak`, archivo roto, Microsoft Store).
 - `tests/test_phase10_ai_beginner_ux_verification.py`: recetas, instrucciones, panel *Asistente IA*, *Conectar con Claude*, lanzador, instalador y traducciones.
 - `tests/test_phase8_ai_mcp_verification.py` (en `python tests/run_e2e_tests.py --fast`): seguridad, herramientas, esquemas, pasos de deshacer, menú y el puente de extremo a extremo contra un Shotcut AI simulado.
+- `tests/test_edit_plan.cpp` (QtTest): el validador del EditPlan (tiempos, colocación, fundidos cruzados, modo `add`, errores con su sitio).
 - `tests/live_mcp_smoke.py`: prueba contra la app abierta (`--read-only`, o `--media archivo` para editar y deshacer; `--bridge` para probar también el puente). El build de Windows la ejecuta con la app recién compilada.
 - `scripts/sc.py`: llama a cualquier herramienta desde una terminal, por ejemplo `python scripts/sc.py call get_timeline track=V1` o `python scripts/sc.py call split_clip track=V1 clip=0 position=3`.

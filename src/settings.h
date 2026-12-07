@@ -20,6 +20,7 @@
 
 #include <framework/mlt_types.h>
 #include <QByteArray>
+#include <QDateTime>
 #include <QKeySequence>
 #include <QObject>
 #include <QRect>
@@ -38,6 +39,10 @@ class ShotcutSettings : public QObject
                    NOTIFY timelineShowWaveformsChanged)
     Q_PROPERTY(bool timelineShowThumbnails READ timelineShowThumbnails WRITE
                    setTimelineShowThumbnails NOTIFY timelineShowThumbnailsChanged)
+    Q_PROPERTY(bool timelineRoundedCorners READ timelineRoundedCorners WRITE
+                   setTimelineRoundedCorners NOTIFY timelineRoundedCornersChanged)
+    Q_PROPERTY(bool timelineSyncZoomKeyframes READ timelineSyncZoomKeyframes WRITE
+                   setTimelineSyncZoomKeyframes NOTIFY timelineSyncZoomKeyframesChanged)
     Q_PROPERTY(bool timelineRipple READ timelineRipple WRITE setTimelineRipple NOTIFY
                    timelineRippleChanged)
     Q_PROPERTY(bool timelineRippleAllTracks READ timelineRippleAllTracks WRITE
@@ -128,7 +133,16 @@ public:
     QString restartProject() const;
     int restartPosition() const;
     bool restartModified() const;
-    void setRestartSession(const QString &project, int position, bool modified);
+    /// Look for a new version of Shotcut AI on GitHub at most once a day (on by default).
+    bool updateCheckEnabled() const;
+    void setUpdateCheckEnabled(bool enabled);
+    QDateTime updateLastCheck() const;
+    void setUpdateLastCheck(const QDateTime &when);
+    QString restartReason() const;
+    void setRestartSession(const QString &project,
+                           int position,
+                           bool modified,
+                           const QString &reason = QStringLiteral("language"));
     void clearRestartSession();
     QThread::Priority jobPriority() const;
     void setJobPriority(const QString &);
@@ -219,8 +233,8 @@ public:
     void setPlayerRealtime(bool);
     bool playerScrubAudio() const;
     void setPlayerScrubAudio(bool);
-    int playerVolume() const;
-    void setPlayerVolume(int);
+    double playerVolume() const;
+    void setPlayerVolume(double);
     float playerZoom() const;
     void setPlayerZoom(float);
     int playerPreviewScale() const;
@@ -268,6 +282,10 @@ public:
     void setTimelineShowWaveforms(bool);
     bool timelineShowThumbnails() const;
     void setTimelineShowThumbnails(bool);
+    bool timelineRoundedCorners() const;
+    void setTimelineRoundedCorners(bool);
+    bool timelineSyncZoomKeyframes() const;
+    void setTimelineSyncZoomKeyframes(bool);
     bool timelineRipple() const;
     void setTimelineRipple(bool);
     bool timelineRippleAllTracks() const;
@@ -448,6 +466,26 @@ public:
     void setNotesZoom(int zoom);
     int notesZoom() const;
 
+    // Coproducer
+    QString coproducerProvider() const;
+    void setCoproducerProvider(const QString &provider);
+    QString coproducerBaseUrl() const;
+    void setCoproducerBaseUrl(const QString &url);
+    QString coproducerModel() const;
+    void setCoproducerModel(const QString &model);
+    QString coproducerModelPath() const;
+    void setCoproducerModelPath(const QString &path);
+    QString coproducerApiKey() const;
+    void setCoproducerApiKey(const QString &key);
+    QString coproducerMode() const;
+    void setCoproducerMode(const QString &mode);
+    /// The Claude API key of the chat panel. On Windows it is kept encrypted for the user
+    /// (DPAPI); elsewhere ANTHROPIC_API_KEY is used when none is saved.
+    QString coproducerClaudeApiKey() const;
+    void setCoproducerClaudeApiKey(const QString &key);
+    QString coproducerClaudeModel() const;
+    void setCoproducerClaudeModel(const QString &model);
+
     // Files
     QString filesViewMode() const;
     void setFilesViewMode(const QString &viewMode);
@@ -485,6 +523,8 @@ signals:
     void timelineHoverPreviewChanged();
     void timelineShowWaveformsChanged();
     void timelineShowThumbnailsChanged();
+    void timelineRoundedCornersChanged();
+    void timelineSyncZoomKeyframesChanged();
     void timelineRippleChanged();
     void timelineRippleAllTracksChanged();
     void timelineRippleMarkersChanged();

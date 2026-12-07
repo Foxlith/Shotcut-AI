@@ -72,11 +72,36 @@ Por qué se eligieron estos gestos: [estudio-capcut-linea-de-tiempo.md](estudio-
 
 Cuando te guste el resultado, pulsa **Exportar** (el botón naranja de arriba a la derecha), elige **YouTube** en la lista de formatos y pulsa *Exportar vídeo/audio*. También puedes pedirle a Claude: «prepara mi vídeo para YouTube».
 
+## 6. Actualizar
+
+Cuando hay una versión nueva de Shotcut AI, aparece un botón naranja **Actualizar** arriba, junto a *Tareas*. Shotcut AI lo comprueba al abrirse, como mucho una vez al día. También puedes comprobarlo en *Ayuda > Buscar actualizaciones*.
+
+Al pulsar **Actualizar ahora**, Shotcut AI:
+1. descarga el instalador nuevo;
+2. comprueba que es el publicado;
+3. se cierra y se instala encima;
+4. se vuelve a abrir con tu proyecto, incluso con los cambios sin guardar.
+
+Si usas la versión portable (el zip), el botón abre la página de descarga.
+
+Para que no lo compruebe solo, desmarca *Ajustes > Buscar actualizaciones al iniciar*.
+
+## 7. Sin Claude Desktop: el chat de Shotcut AI
+
+También puedes pedirle el vídeo a la IA sin instalar nada más, desde el panel **Coproducer** (*Ver > Coproducer*, o `Ctrl+Mayús+7`):
+
+1. Pulsa el engranaje del panel, elige **Claude (Anthropic)** y pega tu clave de [console.anthropic.com](https://console.anthropic.com/settings/keys). Claude se paga por uso. En Windows, la clave se guarda cifrada para tu usuario.
+2. Escribe lo que quieres, por ejemplo: *«quita los silencios y exporta»*.
+3. Cada cambio aparece en el chat («✓ IA: …») y en *Lo que cambió la IA*, y se deshace con `Ctrl+Z`.
+
+Si no quieres pagar ni conectarte, elige **Modelo local**: descarga un modelo desde el mismo diálogo y funciona sin Internet. Es más limitado: tiene las 17 herramientas básicas en lugar de las 52.
+
 ## Problemas comunes
 
 - **Claude no ve Shotcut AI:** Shotcut AI tiene que estar abierto con el punto en amarillo o verde. Cierra Claude Desktop del todo y vuelve a abrirlo.
 - **El punto está en gris:** pulsa **Activar** en el panel Asistente IA.
 - **El punto está en rojo:** otro programa usa el puerto de Shotcut AI. Cierra otras ventanas de Shotcut AI y vuelve a abrirlo.
+- **El chat dice que no hay clave o que no es válida:** abre el engranaje del panel Coproducer y pega la clave otra vez.
 - **«No se encontró el archivo»:** guarda tus vídeos en Documentos, Vídeos o el Escritorio, no en carpetas de otras aplicaciones.
 
 Más detalles técnicos en [ai-mcp.md](ai-mcp.md) y [ai-analysis.md](ai-analysis.md).

@@ -1,0 +1,11 @@
+{
+  "name": "shotcut-ai",
+  "owner": {"name": "Foxlith"},
+  "plugins": [
+    {
+      "name": "shotcut-ai",
+      "source": "./ai/plugin",
+      "description": "Edita vídeos en Shotcut AI: servidor MCP de la app y Skill editor-video con estilos."
+    }
+  ]
+}

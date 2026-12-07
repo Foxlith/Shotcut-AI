@@ -179,6 +179,7 @@ Rectangle {
                             trackName: model.name
                             delegateIndex: index
                             isCurve: model.isCurve
+                            isLoop: model.isLoop
                             width: headerWidth
                             height: Logic.trackHeight(isCurve)
                             current: index === currentTrack
@@ -492,9 +493,9 @@ Rectangle {
 
                 visible: producer.position > -1 && metadata !== null
                 color: application.playheadColor
-                width: root.snapToDevicePixel(2)
+                width: root.snapToDevicePixel(1)
                 height: root.height - horizontalScrollBar.height
-                x: root.snapToDevicePixel(producer.position * timeScale - tracksFlickable.contentX) - root.snapToDevicePixel(1)
+                x: root.snapToDevicePixel(producer.position * timeScale - tracksFlickable.contentX)
                 y: 0
 
                 Rectangle {
@@ -502,6 +503,7 @@ Rectangle {
                     height: parent.height
                     color: "black"
                     x: parent.width
+                    opacity: 0.5
                 }
             }
 
@@ -523,10 +525,11 @@ Rectangle {
         property alias text: bubbleHelpLabel.text
 
         function show(text) {
-            var point = application.mousePos;
-            point = parent.mapFromGlobal(point.x, point.y);
-            bubbleHelp.x = point.x + 20;
-            bubbleHelp.y = Math.max(point.y - 20, 0);
+            const mouse = application.mousePos;
+            // QQuickItem.mapFromGlobal() ignores the QQuickWidget offset in Qt 6.12, but mapToGlobal() does not.
+            const origin = parent.mapToGlobal(0, 0);
+            bubbleHelp.x = mouse.x - origin.x + 20;
+            bubbleHelp.y = Math.max(mouse.y - origin.y - 20, 0);
             bubbleHelp.text = text;
             if (bubbleHelp.state !== 'visible')
                 bubbleHelp.state = 'visible';
@@ -597,9 +600,14 @@ Rectangle {
         model: parameters
 
         KeyframeParameter {
+            id: parameterItem
+
             rootIndex: parameterDelegateModel.modelIndex(index)
             width: producer.duration * timeScale
+            viewportStart: parameterItem.mapFromItem(tracksFlickable.contentItem, tracksFlickable.contentX, 0).x
+            viewportEnd: parameterItem.mapFromItem(tracksFlickable.contentItem, tracksFlickable.contentX + tracksFlickable.width, 0).x
             isCurve: model.isCurve
+            isLoop: model.isLoop
             minimum: model.minimum
             maximum: model.maximum
             height: Logic.trackHeight(model.isCurve)

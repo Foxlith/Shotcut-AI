@@ -492,6 +492,261 @@
     - Etapas 3–6: exportar, EditPlan, chat dentro de la app y revisión/*evals*.
   - **Ruta del chat con Claude:** el conector MCP de la API no llega a `127.0.0.1`, así que las 33 herramientas irían como herramientas propias (*tool use*) por HTTP desde la app, con caché de prompts. Mejor como proveedor del *Coproducer* tras sincronizar.
 
+- **Etapa 0 del análisis: arreglos rápidos (`src/mainwindow.cpp`, `capcut_theme.qss`, `translations/shotcut_es.ts`, `.github/workflows/check-linux-build.yml`, `tests/test_stage0_quick_fixes_verification.py` (nuevo), `tests/test_phase10_ai_beginner_ux_verification.py`, `tests/run_e2e_tests.py`):** [COMPLETADO — VERIFICADO EN LA APP REAL]
+  - **Exportar nunca se oculta.** `adjustMainToolbar()` parte cada vez de la barra completa y, mientras no cabe, da estos pasos en orden:
+    1. oculta la línea del proyecto;
+    2. deja Deshacer, Rehacer, Tareas y el chip IA solo con icono, y pone el selector de espacios en compacto (`[compact="true"]`, en el QSS y en la copia dentro del código);
+    3. oculta el chip IA.
+
+    En español con un clip: a 1024 px *Exportar* sigue visible (antes desaparecía a 1280).
+  - **El panel Lista de reproducción es «Medios» en español** (contexto `PlaylistDock`), así que su pestaña ya no se corta. Los menús siguen diciendo «Lista de reproducción».
+  - **Menú *Idioma* en la lengua de cada idioma,** con una tabla fija de 42 entradas y el nombre en inglés en el tooltip. El aviso «Idioma: …» tras reiniciar usa el mismo nombre.
+  - **CI de Linux:** tras `ctest`, instala la app, la abre con `xvfb-run` y pasa `tests/live_mcp_smoke.py` completo (añadir, dividir, filtro y deshacer) más el puente stdio.
+  - **Pruebas:** `tests/test_stage0_quick_fixes_verification.py` (8 tests). Quitar el paso de compactar o el nombre «Español» la hace fallar. `--fast`: **829/829 (exit 0)**. clang-format-14 limpio.
+
+- **Etapa 1 del análisis: al día con el Shotcut oficial (fusión de `mltframework/shotcut` hasta `5364ad6`, 05/12/2026; `.github/workflows/sync-upstream.yml`, `tests/test_stage1_upstream_sync_verification.py` (nuevos), `src/mainwindow.cpp/.h`, `src/player.cpp`, `src/scrubbar.cpp`, `src/qml/views/timeline/{Clip,Track,TrackHead,timeline}.qml`, `src/qml/views/coproducer/coproducer.qml`, `src/qml/views/keyframes/ParameterHead.qml`, `src/docks/playlistdock.ui`, `scripts/shotcut_analysis.py`, `scripts/bundle-windows-msys2.sh`, `.github/workflows/build-windows-shotcut-ai.yml`, `translations/shotcut_es.ts`, `tests/live_mcp_smoke.py`, pruebas de las Fases 4, 5, 7, 9 y 10, `docs/ai-mcp.md`, `plan.md`):** [COMPLETADO — COMPILADO Y PROBADO EN LA APP REAL]
+  - **143 commits oficiales.** 13 archivos en conflicto, resueltos así:
+    - `mainwindow.cpp/.h`: los dos lados. El *Coproducer* se crea antes de la disposición Grafito y queda como pestaña junto al *Asistente IA* (`tabifyDockWidget(m_aiAssistantDock, m_coproducerDock)`);
+    - `player.cpp`: el código del volumen vivía en otro sitio desde la Fase 4, así que el cambio oficial (etiquetas dB pulsables, rango 0–990) se trasladó a mano;
+    - `scrubbar.cpp` y `TrackHead.qml`: los nuestros. El oficial solo cambió el triángulo del cabezal, que Grafito ya no usa, y aplicó `qmlformat`;
+    - `Track.qml`: el nuevo `scheduleClipLayout()`/`applyClipLayout()` oficial (rendimiento), que incrementa `layoutEpoch` para el aviso de pista vacía;
+    - `Clip.qml`: colores Grafito con el ajuste oficial *Esquinas redondeadas*;
+    - `timeline.qml`: cabezal de 2 px en acento;
+    - iconos: los nuestros;
+    - `.ts`: los dos lados.
+  - **Arreglos tras fusionar:**
+    - iconos Oxygen → Lucide en `coproducer.qml` y `ParameterHead.qml`;
+    - el analizador lee el `sha256` nuevo de los modelos de Whisper y comprueba sus descargas, como hace Shotcut desde `773013d`;
+    - `live_mcp_smoke.py` acepta el prefijo traducido «IA: …».
+  - **Español:**
+    - con `lupdate` sobre una copia salieron 132 textos sin traducir: los del chat oficial y textos Grafito de fases anteriores («Grafito Modern», «Show Menu Bar», «Drag video here»…). Se añadieron solo esos al `.ts`, sin reordenar el archivo;
+    - `playlistdock.ui` tenía otro texto escrito en español («Haga clic para importar archivos»).
+  - **Windows:** `llama-server.exe` (paquete `llama.cpp` de MSYS2, `-DSHOTCUT_ENABLE_LLAMA_SERVER=ON`) para el modelo local del chat. El CI comprueba que viene en el zip.
+  - **Dos servidores MCP:** el nuestro sigue en el 9999 con 33 herramientas de edición, y el oficial usa un puerto propio con 4 de solo lectura. Explicado en `docs/ai-mcp.md`.
+  - **Rutina:** `sync-upstream.yml`, el día 3 de cada mes, abre un PR (fusión limpia) o un issue con los archivos en conflicto.
+  - **Verificación:**
+    - compila con Qt 6.10 + MLT 7.36 y `ctest` da 9/9;
+    - en la app, `live_mcp_smoke.py` completo pasa (añadir, dividir, filtro, deshacer y puente stdio);
+    - el MCP oficial responde con sus 4 herramientas;
+    - el *Chat con IA* sale en español.
+
+    `--fast`: **848/848 (exit 0)**. clang-format-14 limpio en todo `src`.
+
+- **Etapa 2 del análisis: releases y botón «Actualizar» (`src/updatecheck.cpp/.h`, `tests/test_update_check.cpp`, `tests/test_stage2_update_button_verification.py`, `scripts/add_translations.py` (nuevos), `src/mainwindow.cpp/.h`, `src/settings.cpp/.h`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `packaging/windows/shotcut-ai.iss`, `.github/workflows/build-windows-shotcut-ai.yml`, `translations/shotcut_es.ts`, `docs/guia-principiante.md`, `tests/test_windows_translations_verification.py`):** [COMPLETADO — PROBADO EN LA APP REAL CON UN GITHUB SIMULADO]
+  - **Pedido por Fox:** «que cuando yo actualice la app desde el repositorio, en las apps ya bajadas me aparezca actualizar».
+  - **Releases:**
+    - cada build de `master` publica la release `v<aa>.<m>.<d>.<run>` con el instalador, el zip y las notas del PR fusionado (`gh release create --latest`);
+    - la versión lleva el número de run porque dos builds del mismo día salían con la misma versión.
+  - **Comprobación** (`src/updatecheck.cpp`, solo Qt Core; QtTest `update_check` con 7 casos):
+    - consulta `api.github.com/repos/Foxlith/Shotcut-AI/releases/latest` (o `SHOTCUT_AI_UPDATE_URL` en las pruebas);
+    - solo acepta direcciones https de GitHub;
+    - descarta borradores y versiones mal formadas;
+    - compara con `QVersionNumber`; una copia de desarrollo (`adhoc`) nunca pide actualizar;
+    - es una copia instalada si hay `unins000.exe` junto a `bin/`.
+  - **App:**
+    - se comprueba 5 s después de abrir, como mucho una vez cada 20 h, si `update/check` está activado (lo está por defecto). Los menús son *Ayuda > Buscar actualizaciones* y *Ajustes > Buscar actualizaciones al iniciar*;
+    - el botón naranja **Actualizar** va junto a *Tareas* y se compacta como los demás (*Exportar* sigue sin ocultarse);
+    - el diálogo muestra la versión nueva y la actual, las notas en «Mostrar detalles» y los botones *Actualizar ahora* y *Más tarde*;
+    - una copia instalada:
+      1. descarga el instalador con barra de progreso;
+      2. comprueba su tamaño y su SHA-256 (el `digest` que publica GitHub);
+      3. guarda la sesión con `keepSessionForRestart("update")`, la parte que comparte con el cambio de idioma;
+      4. ejecuta el instalador con `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1` y se cierra;
+    - el instalador, con `[Run] … Check: IsUpdate`, vuelve a abrir Shotcut AI, que restaura el proyecto y avisa «Shotcut AI se actualizó a la versión …»;
+    - una copia portable abre la página de la release.
+  - **Probado en la app real con `mock_releases.py`,** un servidor local que imita a GitHub:
+    - aparece *Actualizar* a 1366 px con *Exportar* visible;
+    - el diálogo sale en español;
+    - la descarga se comprueba y, como el «instalador» de prueba no es ejecutable en Linux, la app avisa y cancela el reinicio sin tocar el proyecto;
+    - con un SHA-256 distinto avisa «La actualización descargada no coincide con la publicada; no se instaló» y borra el archivo.
+  - **Traducciones:** `scripts/add_translations.py` añade mensajes nuevos al `.ts` sin reordenarlo (24 textos).
+  - `--fast`: **858/858 (exit 0)**. `ctest` 10/10. clang-format-14 limpio.
+
+- **Etapa 3 del análisis / Entrega 2 del roadmap: la IA termina el vídeo (`src/ai/aitools.cpp`, `tests/test_stage3_finishing_tools_verification.py` (nuevo), `tests/test_phase8_ai_mcp_verification.py`, `tests/live_mcp_smoke.py`, `docs/ai-mcp.md`, `docs/ROADMAP_SHOTCUT_AI.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **8 herramientas nuevas (41 en total):**
+    - `export_video`: como *Exportar*, con `MLT.saveXML` del multipista, `autoclose`, un `consumer` avformat (libx264 por CRF, AAC, `+faststart`, `yuv420p`) y un `EncodeJob` en `JOBS`. Tiene los perfiles `youtube_1080p` (CRF 20), `youtube_4k` (CRF 18) y `draft` (360p, `veryfast`); el lado largo se adapta a la forma del proyecto. Por defecto escribe en Vídeos/<proyecto> (<perfil>).mp4; no sobrescribe sin `overwrite`, ni escribe encima de un archivo del proyecto, ni lanza dos exportaciones al mismo archivo;
+    - `get_jobs`: el estado sale de la señal `finished` (`followJob`), porque `isFinished()` es verdadero antes de arrancar. Si falla, devuelve el final del registro;
+    - `add_transition`: `addTransitionValid` y `Timeline::AddTransitionCommand` con *ripple*, el mismo fundido que al solapar clips;
+    - `add_title`: un clip `color:#00000000` en la pista «Títulos» (que crea si falta) con *Texto: simple* (`dynamicText`), arriba, en el centro o abajo, con fondo opcional;
+    - `set_volume` (`audioGain`, `level` en dB) y `normalize_audio` (`dynamic_loudness`, −14 LUFS): cambian el filtro que ya tenga el clip en vez de añadir otro;
+    - `add_marker` y `list_markers`, con `MarkersModel::append`, que se puede deshacer.
+  - **Para la IA:** las instrucciones explican cómo terminar un vídeo, y la receta *Prepara mi vídeo para YouTube* ya exporta con `export_video`.
+  - **Verificación en la app real:**
+    - fundido de 1 s: 6 + 4 s quedan en 9 s;
+    - dos títulos visibles en `get_frame`;
+    - −6 dB y luego −3 dB sobre el mismo filtro;
+    - normalización a −14 LUFS;
+    - un marcador «clímax»;
+    - borrador MP4 de 640×360 H.264/AAC de 10 s (`ffprobe`), seguido de *running* a *done*.
+
+    El chroot necesitó enlazar `melt-7` junto a `shotcut`; el zip de Windows ya trae `melt.exe`. `live_mcp_smoke.py` añade fundido, título, volumen, marcador y `get_jobs`, y lo deshace todo.
+  - **Pendiente para la Etapa 6:** justo después de `seek`, `get_frame` puede devolver el fotograma anterior (ya pasaba antes).
+  - `--fast`: **868/868 (exit 0)**. clang-format-14 limpio.
+
+- **Arreglo de Windows tras la Etapa 2 (`src/CMakeLists.txt`, `packaging/windows/shotcut.rc.in`, `tests/test_stage2_update_button_verification.py`):** [COMPLETADO]
+  - El número de *build* hacía la versión `26.12.6.28` y el `.rc` añadía `,0`: `windres` rechazaba cinco números y el build de Windows fallaba en 354de5d. Ahora `PRODUCT_VERSION` son siempre cuatro números (mayor, menor, parche y *build*, 0 si no hay).
+
+- **Etapa 4 del análisis / Entrega 3 del roadmap: EditPlan v1 (`src/ai/editplan.h/.cpp` (nuevos), `src/ai/aitools.cpp/.h`, `tests/test_edit_plan.cpp` (nuevo), `tests/test_stage4_edit_plan_verification.py` (nuevo), `ai/evals/*.json` (5, nuevos), `scripts/run_edit_plan_evals.py` (nuevo), `tests/live_mcp_smoke.py`, `.github/workflows/check-linux-build.yml`, tests de fases 8 y 9 y de la Etapa 3, `docs/ai-mcp.md`, `docs/analisis-y-rutas-2026-12.md`, `docs/ROADMAP_SHOTCUT_AI.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **Formato y validador (4.1):** `EditPlan::parse()` (solo Qt Core) revisa el plan entero y calcula dónde va cada cosa en fotogramas:
+    - pistas `video`, `audio` y `text`, en modo `replace` (V1, V2…, A1… en el orden del plan) o `add` (continúa pistas existentes con `"track": "V1"`; un fundido cruzado puede empezar sobre su último clip);
+    - clips con `media` (clave de la tabla `media`, id `m1` o ruta), `in`/`out`/`duration`, `start`, `transition_in` (`crossfade`/`cut`), `fade_in`/`fade_out`, `volume_db`, `loudness_lufs` y `filters`;
+    - textos con `start`, `end`/`duration`, `position`, `color` y `background`; marcadores; `export` opcional; `project` solo avisa si no coincide.
+    - Los errores dicen el sitio y cómo arreglarlo, todos a la vez (hasta 20): «tracks[0].items[0].out: the clip would end at 9 s but a.mp4 is 6 s long: use out 6 or less». Lo que el borrador del roadmap tenía y v1 no (subtítulos, velocidad, *ducking*, estilos) se rechaza con un mensaje claro.
+    - El esquema que ve el servidor MCP deja los valores permitidos en la descripción (`inputSchema()`), para que no rechace el plan por el primer fallo y la IA reciba la lista completa.
+  - **`apply_edit_plan` (4.2) y `dry_run` (4.4):** revisa, y aplica con el mismo código de la interfaz (`overwrite`, `AddTransitionCommand`, `fadeIn/Out`, `addClipFilter`, `placeTitle`, `MarkersModel`) dentro de **un solo paso** «IA: Aplicar plan de edición». En `replace` vacía la línea de tiempo y deja exactamente las pistas del plan. Si algo falla a mitad, `edit(…, rollbackOnError)` deshace el paso (Qt borra un comando obsoleto *sin* deshacerlo, así que primero se llama a `undo()`). `dry_run` responde qué haría sin tocar nada. La exportación del plan arranca después del paso.
+  - **`export_edit_plan` (4.3):** lee el proyecto como plan (fundidos cruzados devueltos a `in`/`out`, títulos, volumen, normalización, filtros por `metadataForService`, marcadores). Ida y vuelta comprobada: exportar → aplicar → exportar da el mismo plan.
+  - **Arreglos de fallos que ya existían (afectaban a `add_filter`, `set_filter_param`, `add_title`, `set_volume`…):**
+    - tras un fundido, la fila que devuelve `AttachedFiltersModel::add` estaba desfasada y los valores iban al filtro de fundido: `addClipFilter` busca el filtro realmente nuevo y `add_filter` lo usa;
+    - *rehacer* volvía a los valores por defecto: dentro del paso de la IA, `QmlFilter::updateUndoCommand` no encuentra su comando (mira el último del nivel superior, que es el paso), así que `setFilterParameters` lo actualiza; además `Filter::AddCommand` rehace el filtro con la marca de «nuevo» y el panel le ponía los valores por defecto: `ClearNewFilterMarksCommand`, al final de cada paso, quita esa marca al rehacer;
+    - `selectFilter()` y `loadClipFilters()` recargan el filtro y el clip tras deshacer/rehacer.
+  - **Evals (4.5):** 5 encargos en `ai/evals/` (unir con fundido y título, música de fondo, quedarse con tres tramos, títulos y marcador, borrador exportado), cada uno con plan de referencia, versión clip a clip y comprobaciones. `scripts/run_edit_plan_evals.py` los ejecuta en la app abierta y deshace lo hecho; `--grade plan.json --task id` revisa un plan escrito por una IA. Resultado: **plan 5/5 con 5 llamadas y 5 pasos de deshacer; clip a clip 5/5 con 30 llamadas y 29 pasos**. El CI de Linux los ejecuta tras la prueba de humo (instala `melt` y lo enlaza como `melt-7`).
+  - **Verificación en la app real (chroot, Xvfb):** plan de 3 pistas con fundido cruzado, fundidos, brillo, dos títulos, música a −8 dB y 2 marcadores; modo `add` con fundido sobre el clip existente, música, título y exportación borrador (H.264 640×360, 11 s, `ffprobe`); plan erróneo con 8 errores a la vez; fallo a mitad que no deja nada; deshacer/rehacer que conserva los valores. `live_mcp_smoke.py` añade estas comprobaciones (43 herramientas).
+  - `ctest` 11/11 (incluye `test_edit_plan`, 12 casos). `--fast`: **879/879 (exit 0)**. clang-format-14 limpio.
+
+- **Etapa 5 del análisis: el chat dentro de la app edita el vídeo (`src/coproducer/anthropicprovider.h/.cpp` y `stdiomcpclient.h/.cpp` (nuevos), `src/coproducer/chatprovider.h`, `src/docks/coproducerdock.*`, `src/dialogs/coproducersettingsdialog.*`, `src/docks/aiassistantdock.*`, `src/mainwindow.cpp`, `src/settings.*`, `src/windowstools.*`, `src/qml/views/coproducer/coproducer.qml`, `tests/test_anthropic_provider.cpp` y `tests/test_stage5_in_app_chat_verification.py` (nuevos), `docs/ai-mcp.md`, `docs/guia-principiante.md`, `docs/analisis-y-rutas-2026-12.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL CON UNA API SIMULADA]
+  - **Decisión 2:** los dos proveedores, y Claude por defecto (`coproducer/provider` = `claude`).
+  - **Proveedor Claude (`AnthropicProvider`):** usa HTTP directo, porque C++ no tiene SDK oficial. Lo hice siguiendo la skill `claude-api`.
+    - `POST /v1/messages` con `anthropic-version: 2026-10-21`, modelo `claude-opus-5-5` (también Sonnet 5.5 y Haiku 5.5), *streaming* SSE y `max_tokens` 16000. Sin `temperature` ni `thinking` (en Opus 5.5 el razonamiento siempre está activo).
+    - **Caché de prompts:** un punto en el *system*, que cubre las herramientas y las instrucciones, más la caché automática de nivel superior para la conversación.
+    - `eager_input_streaming` en cada herramienta, y `ClaudeStream` analiza el JSON de forma estricta: una entrada rota vuelve como `{"INVALID_JSON": …}` y la herramienta la rechaza.
+    - Con `max_tokens` o `refusal` no ejecuta nada. Con `tool_choice: none` se fuerza la respuesta al llegar al límite de rondas (nunca `any`/`tool`, que Opus 5.5 rechaza).
+    - Los bloques de razonamiento (con su firma) se devuelven tal cual en el bucle.
+    - Da errores claros para 401, 403, 404, 429 y 5xx/529, y para el tiempo agotado.
+  - **Herramientas en el chat:**
+    - el panel tiene su propio `AiTools` + `Mcp::Server` y ejecuta las 43 herramientas dentro de la app (`QTimer::singleShot` para salir de la señal de red), sin necesidad de activar el servidor MCP;
+    - cada paso sale en el chat («✓ IA: …») y en *Lo que cambió la IA* (`AiAssistantDock::watchTools`), y las imágenes de `get_frame` van a Claude;
+    - con Claude arranca también `shotcut-analysis` por stdio (`StdioMcpClient`) y suma sus 11 herramientas (`get_jobs` → `analysis_get_jobs`);
+    - el modelo local u OpenAI compatible recibe 15 herramientas básicas;
+    - el límite sube a 40 rondas.
+  - **Clave:** se guarda en `coproducer/claudeApiKey`, cifrada con DPAPI en Windows (`WindowsTools::protectSecret`, `crypt32`); si no hay, se usa `ANTHROPIC_API_KEY`.
+  - **Diálogo de ajustes:** opción «Claude (Anthropic)» con su modelo y su clave (cada proveedor guarda la suya) y el botón *Probar*. **Arreglo de seguridad:** el refresco automático de modelos de OpenAI ya no se lanza mientras el campo tiene la clave de Claude.
+  - **Pruebas:**
+    - `test_anthropic_provider` (6 casos): *stream* grabado partido en trozos, razonamiento con firma, JSON roto, evento de error y forma de la petición;
+    - en la app real, con `SHOTCUT_AI_CLAUDE_URL` apuntando a una API simulada (solo localhost), «quita los silencios y exporta» → `get_state`, `analyze_audio` (resultado real por stdio), `apply_edit_plan` con exportación → borrador H.264 640×360 de 7 s. Un *deshacer* lo quita todo y *rehacer* lo devuelve. La petición lleva 58 herramientas, la caché y el razonamiento firmado;
+    - la vía OpenAI/local, con otra API simulada, recibió 19 herramientas y ejecutó `append_clip` y `add_title`.
+  - **Pendiente (Fox):** probar con una clave real de Claude y con un modelo local descargado.
+  - `ctest` 12/12. `--fast`: **887/887 (exit 0)**. clang-format-14 limpio.
+
+- **Etapa 6 del análisis: revisión, estilos y calidad (`src/ai/aitools.cpp`, `src/ai/editplan.*`, `src/videowidget.*`, `src/models/subtitlesmodel.*`, `ai/plugin/**` y `.claude-plugin/marketplace.json` (nuevos), `ai/evals/06–15*.json` y `ai/evals/RUBRICA.md` (nuevos), `scripts/run_ai_evals.py` (nuevo), `scripts/run_edit_plan_evals.py`, `tests/live_mcp_smoke.py`, `tests/test_stage6_review_style_verification.py` (nuevo), tests de fases 8 y Etapa 4, `docs/*`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **Bucle de revisión:**
+    - `render_preview`: hoja de contactos con N fotogramas de todo el montaje, cada uno con su tiempo, en una sola imagen;
+    - `review_timeline`:
+      - errores: tramos en negro;
+      - avisos: cortes de menos de 0,4 s, textos cortos para leerse (≥ 1,5 s y unas 3 palabras/s), sonido tras la imagen, pistas silenciadas u ocultas con clips, ganancia de más de +6 dB;
+      - informes: textos a la vez, música que acaba antes, final sin fundido;
+      - además, la lista de comprobación final;
+    - `get_frame` justo tras `seek` ya da el fotograma pedido: espera al visor (`VideoWidget::imagePosition()`) o lo renderiza en la posición del productor.
+  - **Estilos de texto** `classic`, `bold`, `boxed` y `minimal`, compartidos por `add_title` (`style`), los textos del EditPlan (`style`, que se exporta gracias a `shotcut:aiStyle`) y los subtítulos. Un `color` o un `background` indicados mandan sobre el estilo.
+  - **`add_subtitles`:** una pista de subtítulos nueva (`importSubtitlesToNewTrack`, que se deshace) y el filtro *Quemar subtítulos* en la salida (`addOutputFilter`).
+    - Acepta los segmentos de `transcribe`; `words_per_item` los parte en trozos al estilo de los *reels*.
+    - Arreglo: el modelo escribía en el filtro `subtitle_feed` con 500 ms de retraso, así que una exportación o una vista inmediata salía sin subtítulos. `SubtitlesModel::commitPendingChanges()` vuelca lo pendiente antes de renderizar y de exportar.
+  - **`reframe_vertical`:** copia 9:16 del proyecto **guardado**, en su misma carpeta, y la abre; el original no se toca.
+    - Cada clip lleva *Tamaño, posición y rotación* con un rectángulo calculado a partir de `meta.media.width/height`.
+    - El modo «rellenar» no sirve aquí porque el clip llega ya encajado al cuadro, como comprobé en la app.
+    - Verificado: exportación de 360×640 que llena el cuadro.
+  - **Skill y estilos (`ai/plugin`):**
+    - `skills/editor-video/SKILL.md`: flujo encargo → análisis → plan en 3–5 puntos → EditPlan con `dry_run` → `review_timeline` + `render_preview` → exportar, con las reglas de oficio del roadmap §7;
+    - `brief.md`;
+    - 6 estilos JSON: `reel_dinamico`, `vlog`, `tutorial`, `entrevista`, `trailer` y `corporativo`;
+    - plugin de Claude Code (`.claude-plugin/plugin.json`, `.mcp.json`) y `marketplace.json` en la raíz.
+  - **Evals:**
+    - 15 encargos (10 nuevos: música con fundidos, título de *reel*, fundidos de entrada y salida, tres clips con fundidos, capítulos, brillo, sonoridad, recortar bordes, sin negros, foto de portada);
+    - comprobaciones nuevas (filtros, sonoridad, estilo del texto, herramienta de solo lectura) y `--save-dir`;
+    - `RUBRICA.md` (6 criterios de 0 a 2);
+    - `scripts/run_ai_evals.py`: Claude (SDK oficial, `claude-opus-5-5`, *streaming*, caché, la Skill como instrucciones) ejecuta los encargos solo por MCP; `--without-plan` compara editando clip a clip. Probado con un Claude simulado: 15/15, y `--without-plan` puntúa el fallo.
+    - Con los planes de referencia: **15/15**.
+  - **Pruebas:** `live_mcp_smoke.py` añade revisión, hoja de contactos, subtítulos y el rechazo de `reframe_vertical` sin guardar (47 herramientas).
+  - **Pendiente:** seguir al sujeto en el 9:16; velocidad (3.6), color (3.8), asignación de escenas (5.4) y generar recursos (5.5); 6.4 con otras IAs; ejecutar `run_ai_evals.py` con una clave real (Fox).
+  - **Visto una vez y no reproducible:** al cancelar el diálogo «Hay archivos perdidos» mientras `open_project` de la IA esperaba, la app se cerró (en un estado enredado de mis pruebas). En una prueba controlada (proyecto con archivos perdidos → *Cancel*) la app sigue abierta y `open_project` responde «Shotcut could not open …».
+  - `ctest` 12/12. `--fast`: **896/896 (exit 0)**. clang-format-14 limpio.
+- **Etapa 7: velocidad (3.6) y color (3.8) (`src/ai/aitools.cpp`, `src/ai/editplan.*`, `src/commands/timelinecommands.h`, `src/docks/coproducerdock.cpp`, `ai/evals/16_camara_lenta_y_color.json` (nuevo), `scripts/run_edit_plan_evals.py`, `ai/plugin/skills/editor-video/SKILL.md`, `tests/live_mcp_smoke.py`, `tests/test_edit_plan.cpp`, `tests/test_stage7_speed_color_verification.py` (nuevo), `tests/run_e2e_tests.py`, tests de fases 8 y 9 y Etapas 4 y 5, `docs/*`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **`set_clip_speed`** (0,1x–20x): lo mismo que el campo *Velocidad* de *Propiedades* (`AvformatProducerWidget::recreateProducer` + `TimelineDock::onProducerChanged`):
+    - productor `timewarp:<velocidad>:<archivo>` (o `Mlt::Chain` a 1x);
+    - el mismo trozo del archivo, con los filtros copiados y movidos (`adjustClipFilters`);
+    - `Timeline::UpdateCommand` con `setRipple()` nuevo, para hacer *ripple* solo en esa pista;
+    - `keep_pitch` (`warp_pitch`, rubberband) activado por defecto;
+    - helpers `speedProducer()` y `changeClipSpeed()`.
+  - **`speed_ramp`:** parte el clip (`timeline()->split`) en tramos y da a cada uno su velocidad (de 2 a 8 tramos por cambio gradual, redondeados a 2 decimales).
+    - Descarté *Time Remap* por dos motivos:
+      - no admite archivos con B-frames (casi todos los de móvil) y abre un diálogo modal de conversión, que con la IA acabó en cierre;
+      - en la MLT de la jaula (7.36) sus tiempos no son relativos a la entrada del clip, como sí lo son en MLT reciente.
+    - Verificado con un vídeo contador: 96 a los 5 s y 144 a los 10,2 s, como se calculó.
+  - **`adjust_color`:** brillo, contraste, saturación, temperatura (K) y LUT 3D en un clip o en la salida (`whole_video`).
+    - Usa los filtros de Shotcut `brightness`, `contrast`, `frei0r.saturat0r`, `frei0r.colgate` y `avfilter.lut3d`, con los factores de sus paneles QML. `EditPlan::colorFilters()` comparte la conversión.
+    - Si el filtro ya está, lo cambia; `lut: ""` lo quita.
+    - Medido: menos Kelvin calienta la imagen (3000 K, R−B de −8 a +95).
+  - **EditPlan:** los clips aceptan `speed`, `keep_pitch` y `grade` (`color` ya era el de los textos).
+    - `in` y `out` siguen siendo del archivo: el clip dura `(out − in) / speed`.
+    - `export_edit_plan` devuelve la velocidad: pasa los `in`/`out` de fotogramas a la velocidad del clip a tiempos del archivo, y los fundidos cruzados también.
+    - Ida y vuelta idéntica.
+  - **Arreglos de paso:**
+    - `clipResource()`: un clip con velocidad tiene como recurso «2:/ruta», así que la tabla `media` y `export_edit_plan` lo daban por no-archivo;
+    - `setFilterValues`: `QmlFilter::set(int)` compara con `get_int()`, y poner 0 donde había 0,125 no cambiaba nada (saturación −100 fallaba);
+    - `loadOutputFilters()` y `loadedFilterRow()` extraídos.
+  - **Chat:** el modelo local u OpenAI compatible recibe también `set_clip_speed` y `adjust_color` (17 básicas). Las instrucciones del servidor y la Skill (reglas de velocidad y color) las mencionan.
+  - **Evals:** encargo 16, «cámara lenta en blanco y negro», con la comprobación nueva `speed`, y `placed_items` tiene en cuenta la velocidad. Con el plan, **16/16**. `run_ai_evals.py` con el Claude simulado: 16/16.
+  - **Pruebas:**
+    - `live_mcp_smoke.py`, sobre las 50 herramientas: plan con velocidad, `set_clip_speed` con *ripple*, exportar la velocidad, rampa, color en un clip y en todo el vídeo, y todo se deshace;
+    - `test_edit_plan.cpp`, 2 casos nuevos;
+    - `test_stage7_speed_color_verification.py`, 12 casos.
+  - **Pendiente:**
+    - seguir al sujeto en el 9:16;
+    - asignación de escenas (5.4) y generación de recursos (5.5);
+    - 6.4 con otras IAs;
+    - `run_ai_evals.py` con una clave real (Fox).
+  - `ctest` 12/12. `--fast`: **908/908 (exit 0)**. clang-format-14 limpio.
+- **Etapa 8: seguir al sujeto en 9:16 (3.7) y asignar escenas (5.4) (`src/ai/framing.*` (nuevo), `src/ai/aitools.cpp`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/test_framing.cpp` (nuevo), `scripts/shotcut_analysis.py`, `tests/live_analysis_smoke.py`, `tests/test_stage8_follow_match_verification.py` (nuevo), `tests/run_e2e_tests.py`, test de la fase 9, `ai/plugin/skills/editor-video/SKILL.md`, `docs/*`):** [COMPLETADO — PROBADO EN LA EXPORTACIÓN REAL]
+  - **`Framing`** (solo Qt Gui):
+    - interés por columna: movimiento ×3, piel ×2 (caja YCbCr) y detalle ×1, cada uno normalizado;
+    - la ventana que más interés contiene, con un leve sesgo al centro, y luego centrada en su centro de masa;
+    - un corte cuando el gris medio cambia más de 38;
+    - trayectoria: mediana de 3 dentro de cada plano, zona muerta del 6 %, paneo máximo del 22 % del ancho por segundo y salto en los cortes.
+  - **`reframe_vertical` con `follow`:**
+    - toma imágenes de 192×108 dos veces por segundo (como mucho 200 por tramo) de cada tramo que usa la línea de tiempo;
+    - busca por bisección el fotograma exacto de cada corte (`|=` antes, para saltar sin barrido);
+    - el filtro lleva `in`/`out` del clip y fotogramas clave relativos;
+    - unos 0,5 s para un clip de 7 s.
+  - **Arreglo de la Etapa 6 (importante):**
+    - lo de que «el modo rellenar no sirve» y «exportación que llena el cuadro» era falso: lo miré en la vista previa (`get_frame`), que dibuja distinto;
+    - en la exportación real, `fill=0` dejaba la imagen a su tamaño original (640×360 dentro de 1080×1920);
+    - ahora `fill=1`, `distort=0` y un rectángulo del tamaño de la imagen que cubre el cuadro, cuya `x` elige lo que se ve;
+    - lección: comprobar siempre en la **exportación** (o con `melt`) y no solo con `get_frame`.
+  - **`match_script`:**
+    - tomas por escena a partir de frases de las transcripciones en caché (las cortas se unen hasta 10 s), del nombre del archivo y la carpeta, y de `descriptions`;
+    - raíces aproximadas para español e inglés, quitando acentos y palabras vacías, con peso IDF;
+    - la mejor toma de cada escena no se repite;
+    - las escenas sin material salen en `unmatched`, con qué hacer;
+    - `speech` transcribe lo que falte.
+  - **`ken_burns` y `picture_in_picture`** (completan 3.7; 52 herramientas):
+    - `setClipFrame()` pone el rectángulo de *Tamaño, posición y rotación* en porcentajes, como Shotcut (`0=…;-1=…`), con `fill=1`;
+    - Ken Burns: `zoom_in`, `zoom_out`, `pan_left` y `pan_right`, con `amount` y un punto de foco, sin dejar bordes;
+    - imagen dentro de imagen: esquina, tamaño y margen; avisa si no hay nada debajo;
+    - verificados en la exportación;
+    - traducidos ("Efecto Ken Burns", "Imagen dentro de imagen").
+  - **`shotcut-generate` (5.5; `scripts/shotcut_generate.py`, nuevo):**
+    - servidor MCP aparte y sustituible, solo con la biblioteca estándar;
+    - `voice_over`: voces del ordenador (SAPI con PowerShell en Windows, con el texto y la voz por variables de entorno y no dentro del script; `say` en macOS; `espeak-ng` en Linux; `SHOTCUT_TTS` para otro motor);
+    - `background_music`: `calm`, `upbeat` o `tense`, sintetizada en Python (un bucle de 4 compases repetido, con fundidos). 30 s tardan 0,7 s. `analyze_audio` mide la animada a 112,1 BPM con confianza 1,0;
+    - `list_voices` y `check_setup`; nunca sobrescribe;
+    - se instala en `share/shotcut/mcp`, va en las configuraciones de los 4 clientes (`Mcp::generatorsPath`) y *Conectar con Claude* lo añade;
+    - `tests/live_generate_smoke.py`: en el CI de Windows con la voz real (`--require-voice`) y en Linux con `tests/media/fake_tts.py`;
+    - el chat de la app lo arranca con el análisis (solo con Claude): herramientas `generate_*` (para no chocar con `check_setup`), su propio `StdioMcpClient` y `finishServerTool()` común. Probado con el Claude simulado: «pon música animada debajo» → `generate_background_music` → plan con esa música en A1.
+  - **6.4, herramienta:** `run_ai_evals.py --provider openai` (`--base-url` y `--api-key-env`).
+    - Usa *chat completions* con `tools`, sin SDK.
+    - No ejecuta nada si el turno se corta (`length` o `content_filter`).
+    - Si los argumentos no son JSON, responde `INVALID_JSON` como resultado de la herramienta.
+    - Las imágenes se describen con palabras.
+    - Con una API simulada: 16/16. Con el Claude simulado sigue en 16/16.
+  - **Pruebas:**
+    - `test_framing.cpp`, 5 casos;
+    - `test_stage8_follow_match_verification.py`, 6 casos, con `match_script` real sobre transcripciones en caché;
+    - `live_analysis_smoke.py` con `match_script`.
+    - Verificado exportando: con `follow`, el sujeto va del 0,50 al 0,62 del ancho y sigue centrado tras el corte; la versión estática lo pierde.
+  - **Pendiente:**
+    - 6.4 con otras IAs;
+    - `run_ai_evals.py` con una clave real (Fox).
+  - `ctest` 13/13. `--fast`: **921/921 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -504,8 +759,8 @@
     - títulos (clip transparente + filtro de texto);
     - volumen y normalización;
     - marcadores (comandos de `markercommands.h`).
-  - **Entrega 3:** EditPlan v1, con `apply_edit_plan` en C++ como un solo paso de deshacer.
-  - **Entrega 4:** revisión, subtítulos, velocidad, reencuadre 9:16, color y *ducking*.
+  - **Entrega 3:** ✅ EditPlan v1, con `apply_edit_plan` en C++ como un solo paso de deshacer (Etapa 4).
+  - **Entrega 4:** ✅ revisión, subtítulos, reencuadre 9:16 (Etapa 6), velocidad y color (Etapa 7); falta seguir al sujeto.
   - **Entrega 5:** Skill, estilos y plugin de Claude Code.
   - **Entrega 6:** evaluación.
 - **Pendiente de Fox:**
@@ -518,7 +773,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 821 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 921 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

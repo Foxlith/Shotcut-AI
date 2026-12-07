@@ -316,8 +316,10 @@ class TestPhase10Assistant(unittest.TestCase):
         self.assertIn("tabifyDockWidget(m_propertiesDock, m_aiAssistantDock);", show)
         # The chip steps aside before Export would be pushed out of the bar.
         adjust = flat(block(self.main, "void MainWindow::adjustMainToolbar()"))
-        self.assertIn("if (action == m_aiStatusAction || !action->isVisible())", adjust)
-        self.assertIn("m_aiStatusAction->setVisible(this->width() >= needed);", adjust)
+        # Since the December analysis it is the last of the steps that keep Export in
+        # the bar (tests/test_stage0_quick_fixes_verification.py checks the order).
+        self.assertIn("if (needed() > available && m_aiStatusAction) "
+                      "m_aiStatusAction->setVisible(false);", adjust)
         self.assertIn("adjustMainToolbar();",
                       flat(block(self.main, "void MainWindow::updateProjectInfo()")))
         # The dock is created with the others, before the saved layout is restored.
@@ -404,7 +406,8 @@ class TestPhase10Windows(unittest.TestCase):
         ci = read(WINDOWS_CI)
         self.assertIn("python-$version-embed-amd64.zip", ci)
         self.assertIn("Expand-Archive python-embed.zip -DestinationPath dist\\Shotcut-AI\\python", ci)
-        self.assertEqual(ci.count("--python dist\\Shotcut-AI\\python\\python.exe"), 2)
+        # The bridge, the media analysis and (roadmap 5.5) the generators run with it.
+        self.assertEqual(ci.count("--python dist\\Shotcut-AI\\python\\python.exe"), 3)
         self.assertIn('Get-Item "dist\\Shotcut-AI\\Shotcut AI.exe"', ci)
         self.assertIn('& $iscc /Qp "/DAppVersion=$env:VERSION" packaging\\windows\\shotcut-ai.iss', ci)
         self.assertIn('"/TASKS=desktopicon"', ci)
@@ -413,7 +416,7 @@ class TestPhase10Windows(unittest.TestCase):
                       ci)
         self.assertIn("name: Shotcut-AI-Setup", ci)
         self.assertIn("path: dist/Shotcut-AI-Setup.exe", ci)
-        for smoke in (LIVE_SMOKE, ANALYSIS_SMOKE):
+        for smoke in (LIVE_SMOKE, ANALYSIS_SMOKE, LIVE_SMOKE.parent / "live_generate_smoke.py"):
             self.assertIn('parser.add_argument("--python"', read(smoke))
 
 

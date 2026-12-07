@@ -8,7 +8,8 @@ leaves the computer; only the Whisper models are downloaded once (download_model
 
 Tools: check_setup, probe_media, describe_clip, detect_scenes, contact_sheet,
 analyze_audio (loudness, silences, tempo and beats), transcribe (words and phrases with
-times), analyze_folder, download_model, get_jobs and cancel_job. Long work runs as a job:
+times), analyze_folder, match_script (takes for the scenes of a script), download_model,
+get_jobs and cancel_job. Long work runs as a job:
 a call waits up to "wait" seconds and otherwise answers with the job id, and the result is
 cached, so calling the tool again later returns it at once.
 
@@ -37,6 +38,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -192,11 +194,16 @@ def known_models():
             break
     try:
         text = extension.read_text(encoding="utf-8")
-        for file_name, url, size in re.findall(
-                r'file:\s*"([^"]+)"\s*url:\s*"([^"]+)"\s*size:\s*"(\d+)"', text):
+        # Since upstream 773013d each entry also has the SHA-256 that Shotcut checks.
+        for file_name, url, sha256, size in re.findall(
+                r'file:\s*"([^"]+)"\s*url:\s*"([^"]+)"\s*(?:sha256:\s*"([0-9a-fA-F]{64})"\s*)?'
+                r'size:\s*"(\d+)"', text):
             name = re.sub(r"^ggml-|\.bin$", "", url.rsplit("/", 1)[-1])
-            models.append({"name": name, "file": file_name, "url": url,
-                           "size_mb": round(int(size) / 1048576, 1)})
+            model = {"name": name, "file": file_name, "url": url,
+                     "size_mb": round(int(size) / 1048576, 1)}
+            if sha256:
+                model["sha256"] = sha256.lower()
+            models.append(model)
     except OSError:
         pass
     if not models:
@@ -1298,6 +1305,158 @@ def analyze_folder(job, folder, recursive, deep, with_speech):
 
 
 # ---------------------------------------------------------------------------------------
+# Match a script to the material (roadmap 5.4).
+
+STOPWORDS = set("""
+a al algo ante como con contra cual cuando de del desde donde dos el ella ellas ellos en
+entre era es esa ese eso esta este esto estos fue ha hay la las le les lo los mas me mi mis
+muy nada ni no nos o otra otro para pero poco por que se ser si sin sobre son su sus tambien
+te tiene todo tu un una unas uno unos y ya yo aqui alli asi vamos voy va eh pues bueno
+the and for that this with you your are was were from have has had not but they them then
+there what when where which who will would can could into out our its it's of to in on at
+is be as by an or if so do we he she his her him my me us
+""".split())
+
+
+SUFFIXES = ("aciones", "acion", "amente", "mente", "ando", "iendo", "ados", "adas", "ado",
+            "ada", "ing", "ed", "ar", "er", "ir", "es", "os", "as", "s")
+
+
+def stem(word):
+    """A rough stem for Spanish and English: viaje/viajar/viajes -> viaj, playa/playas ->
+    play, sunsets/sunset -> sunset."""
+    for suffix in SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            word = word[:-len(suffix)]
+            break
+    if len(word) > 3 and word[-1] in "aeo":
+        word = word[:-1]
+    return word[:7]
+
+
+def plain_words(text):
+    """The words of a text that carry meaning, without accents, as rough stems."""
+    text = unicodedata.normalize("NFKD", str(text).lower())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    words = re.findall(r"[a-z0-9]+", text)
+    return [stem(w) for w in words if len(w) >= 3 and w not in STOPWORDS]
+
+
+def match_candidates(job, files, descriptions, with_speech):
+    """The takes that a scene can use: phrases of the transcripts (short ones joined, up to
+    10 s) and each file as a whole (its name, folder and the description given)."""
+    candidates, transcribed = [], 0
+    for number, path in enumerate(files):
+        job.update(0.05 + 0.8 * number / max(1, len(files)), path.name)
+        described = descriptions.get(str(path)) or descriptions.get(path.name) or ""
+        name_text = "%s %s" % (path.parent.name, re.sub(r"[_\-.]+", " ", path.stem))
+        info = cache_get(path, "probe") or {}
+        whole = {"path": str(path), "text": name_text, "described": described,
+                 "words": plain_words(name_text + " " + described)}
+        if info.get("duration"):
+            whole["end"] = round(info["duration"], 3)
+        candidates.append(whole)
+        transcripts = cache_get(path, "transcripts") or {}
+        transcript = next(iter(transcripts.values()), None)
+        if not transcript and with_speech and path.suffix.lower() in (VIDEO_EXTENSIONS |
+                                                                       AUDIO_EXTENSIONS):
+            try:
+                transcript = transcribe(SubJob(job, 0.05 + 0.8 * number / len(files),
+                                               0.8 / len(files)), path, "auto", None)
+            except ToolError:
+                transcript = None
+        if not transcript:
+            continue
+        transcribed += 1
+        current = None
+        for segment in transcript.get("segments", []):
+            if current and current["end"] - current["start"] < 3.0 \
+                    and segment["end"] - current["start"] <= 10.0:
+                current["end"] = segment["end"]
+                current["text"] += " " + segment["text"].strip()
+            else:
+                if current:
+                    candidates.append(current)
+                current = {"path": str(path), "start": segment["start"], "end": segment["end"],
+                           "text": segment["text"].strip()}
+        if current:
+            candidates.append(current)
+    for candidate in candidates:
+        if "words" not in candidate:
+            candidate["words"] = plain_words(candidate["text"])
+    return candidates, transcribed
+
+
+def match_script(job, files, scenes, descriptions, with_speech, per_scene):
+    candidates, transcribed = match_candidates(job, files, descriptions, with_speech)
+    job.update(0.9, "matching")
+    # Rare words weigh more (inverse document frequency over the takes).
+    frequency = {}
+    for candidate in candidates:
+        for word in set(candidate["words"]):
+            frequency[word] = frequency.get(word, 0) + 1
+    count = len(candidates)
+
+    def weight(word):
+        return math.log(1.0 + count / (1.0 + frequency.get(word, 0)))
+
+    def overlaps(a, b):
+        return a["path"] == b["path"] and a.get("start", 0) < b.get("end", 1e9) \
+            and b.get("start", 0) < a.get("end", 1e9)
+
+    results, used, unmatched = [], [], []
+    for index, scene in enumerate(scenes):
+        words = plain_words(scene)
+        possible = sum(weight(w) for w in set(words)) or 1.0
+        scored = []
+        for candidate in candidates:
+            shared = set(words) & set(candidate["words"])
+            if not shared:
+                continue
+            score = sum(weight(w) for w in shared) / possible
+            # A phrase that is said beats a file name with the same words.
+            if "start" in candidate:
+                score *= 1.1
+            scored.append((min(1.0, score), candidate, shared))
+        scored.sort(key=lambda item: -item[0])
+        entry = {"scene": index, "text": scene, "takes": []}
+        for score, candidate, shared in scored:
+            if len(entry["takes"]) >= per_scene:
+                break
+            # Each take once: the best one of a scene must not be used by an earlier scene.
+            if not entry["takes"] and any(overlaps(candidate, taken) for taken in used):
+                continue
+            take = {"path": candidate["path"], "score": round(score, 2)}
+            if "start" in candidate:
+                take.update(start=round(candidate["start"], 2), end=round(candidate["end"], 2),
+                            why="says: \"%s\"" % candidate["text"][:160])
+            else:
+                if candidate.get("end"):
+                    take["end"] = candidate["end"]
+                take["why"] = ("your description" if any(
+                    w in plain_words(candidate["described"]) for w in shared)
+                    else "file or folder name")
+            take["matched"] = sorted(shared)
+            entry["takes"].append(take)
+        if entry["takes"]:
+            used.append({"path": entry["takes"][0]["path"],
+                         "start": entry["takes"][0].get("start", 0),
+                         "end": entry["takes"][0].get("end", 1e9)})
+        else:
+            unmatched.append(index)
+        results.append(entry)
+    result = {"scenes": results, "files": len(files), "transcribed_files": transcribed}
+    if unmatched:
+        result["unmatched"] = unmatched
+        hints = ["look at the files with contact_sheet and pass what they show in "
+                 "descriptions"]
+        if not with_speech and transcribed < len(files):
+            hints.append("speech true transcribes the files without a transcript (slow)")
+        result["next"] = hints
+    return result
+
+
+# ---------------------------------------------------------------------------------------
 # Models.
 
 def download_model(job, name):
@@ -1311,6 +1470,7 @@ def download_model(job, name):
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     request = urllib.request.Request(model["url"], headers={"User-Agent": "Shotcut-AI"})
+    digest = hashlib.sha256()
     with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as handle:
         total = int(response.headers.get("Content-Length") or 0)
         received = 0
@@ -1319,12 +1479,17 @@ def download_model(job, name):
             if not chunk:
                 break
             handle.write(chunk)
+            digest.update(chunk)
             received += len(chunk)
             job.update(received / total if total else None,
                        "%.0f of %.0f MB" % (received / 1048576, total / 1048576))
     if total and received != total:
         partial.unlink(missing_ok=True)
         raise ToolError("The download of %s stopped at %d of %d bytes." % (name, received, total))
+    # Like Shotcut's Speech to Text: keep a model only when it is the file Shotcut lists.
+    if model.get("sha256") and digest.hexdigest() != model["sha256"]:
+        partial.unlink(missing_ok=True)
+        raise ToolError("The download of %s does not match its SHA-256; it was not kept." % name)
     os.replace(partial, target)
     return {"model": name, "path": str(target), "size_mb": round(received / 1048576, 1)}
 
@@ -1453,6 +1618,24 @@ TOOLS = [
                    "description": "Scenes and audio too (default true); false: only probe."},
           "speech": {"type": "boolean", "description": "Transcribe the speech too (slow)."},
           "wait": WAIT}, ["path"]),
+    tool("match_script", "Match script",
+         "For each scene of a script (in order), the takes of the material that fit it best: "
+         "what is said in them (the transcripts), the names of the files and folders, and the "
+         "descriptions you give (for example what you saw with contact_sheet). Each best take "
+         "is used by one scene only; every take says why it was chosen. Uses the cached "
+         "transcripts; speech transcribes the files that have none (slow).",
+         {"path": {"type": "string", "description": "Absolute path of the folder with the material."},
+          "scenes": {"type": "array", "minItems": 1, "maxItems": 100,
+                     "items": {"type": "string"},
+                     "description": "The scenes or lines of the script, in order."},
+          "descriptions": {"type": "object", "additionalProperties": {"type": "string"},
+                           "description": "What each file shows, by path or file name."},
+          "recursive": {"type": "boolean", "description": "Include subfolders."},
+          "speech": {"type": "boolean",
+                     "description": "Transcribe the files without a transcript (slow)."},
+          "takes": {"type": "integer", "minimum": 1, "maximum": 10,
+                    "description": "Takes per scene (default 3)."},
+          "wait": WAIT}, ["path", "scenes"]),
     tool("download_model", "Download Whisper model",
          "Downloads a Whisper model for transcribe into the folder that Shotcut AI uses "
          "(Subtitles > Speech to Text). Only once; the transcription itself is local.",
@@ -1583,6 +1766,29 @@ def run_tool(name, arguments, report):
                          ("folder", str(folder), arguments.get("recursive", False), deep, speech),
                          lambda job: analyze_folder(job, folder, arguments.get("recursive", False),
                                                     deep, speech))
+        return wait_for(job, arguments, report), None
+    if name == "match_script":
+        folder = Path(os.path.expanduser(arguments["path"].strip()))
+        if not folder.is_dir():
+            raise ToolError("Folder not found: %s" % arguments["path"])
+        folder = folder.resolve()
+        files = media_files(folder, arguments.get("recursive", False))[:500]
+        if not files:
+            raise ToolError("No media files in %s." % folder)
+        scenes = [str(scene).strip() for scene in arguments["scenes"] if str(scene).strip()]
+        if not scenes:
+            raise ToolError("scenes has no text.")
+        descriptions = {}
+        for key, value in (arguments.get("descriptions") or {}).items():
+            descriptions[str(Path(os.path.expanduser(key)).resolve())
+                         if os.path.isabs(os.path.expanduser(key)) else key] = value
+        speech = arguments.get("speech", False)
+        takes = arguments.get("takes", 3)
+        job = JOBS.start("match_script", folder.name,
+                         ("match", str(folder), json.dumps(scenes), json.dumps(descriptions,
+                                                                             sort_keys=True),
+                          speech, takes, arguments.get("recursive", False)),
+                         lambda job: match_script(job, files, scenes, descriptions, speech, takes))
         return wait_for(job, arguments, report), None
     path = media_path(arguments.get("path"))
     if name == "probe_media":

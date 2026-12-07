@@ -86,6 +86,9 @@ public:
     void setItemStart(int trackIndex, int itemIndex, int64_t msTime);
     void setItemEnd(int trackIndex, int itemIndex, int64_t msTime);
     void setText(int trackIndex, int itemIndex, const QString &text);
+    /// Writes a pending change to the subtitle feed now instead of after the delay, for
+    /// example before rendering.
+    void commitPendingChanges();
     Q_INVOKABLE void moveItems(int trackIndex,
                                int firstItemIndex,
                                int lastItemIndex,

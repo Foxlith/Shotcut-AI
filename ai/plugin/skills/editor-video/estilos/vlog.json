@@ -1,0 +1,36 @@
+{
+  "id": "vlog",
+  "nombre": "Vlog",
+  "descripcion": "Horizontal y cercano; cortes en las pausas del habla.",
+  "formato": "16:9",
+  "duracion_s": [
+    180,
+    900
+  ],
+  "plano_s": [
+    3,
+    6
+  ],
+  "cortar_al_pulso": false,
+  "transiciones": {
+    "por_defecto": "cut",
+    "crossfade_s": 0.5
+  },
+  "textos": {
+    "style": "classic",
+    "position": "bottom"
+  },
+  "subtitulos": {
+    "usar": false,
+    "style": "classic",
+    "position": "bottom",
+    "words_per_item": 0
+  },
+  "audio": {
+    "voz_lufs": -14,
+    "musica_db": -18,
+    "fade_out_s": 2.0
+  },
+  "final": "Fundido a negro y título de despedida.",
+  "export": "youtube_1080p"
+}

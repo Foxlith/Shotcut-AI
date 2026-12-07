@@ -1,0 +1,36 @@
+{
+  "id": "trailer",
+  "nombre": "Tráiler",
+  "descripcion": "Corto e intenso: los mejores momentos al ritmo de la música.",
+  "formato": "16:9",
+  "duracion_s": [
+    30,
+    90
+  ],
+  "plano_s": [
+    0.5,
+    2.5
+  ],
+  "cortar_al_pulso": true,
+  "transiciones": {
+    "por_defecto": "cut",
+    "crossfade_s": 0.3
+  },
+  "textos": {
+    "style": "bold",
+    "position": "center"
+  },
+  "subtitulos": {
+    "usar": false,
+    "style": "bold",
+    "position": "center",
+    "words_per_item": 0
+  },
+  "audio": {
+    "voz_lufs": -14,
+    "musica_db": -8,
+    "fade_out_s": 1.5
+  },
+  "final": "Título grande y fecha sobre negro.",
+  "export": "youtube_4k"
+}
