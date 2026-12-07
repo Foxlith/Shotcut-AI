@@ -17,6 +17,7 @@
 
 #include "aitools.h"
 #include "ai/editplan.h"
+#include "ai/framing.h"
 
 #include "Logger.h"
 #include "actions.h"
@@ -1596,6 +1597,85 @@ bool changeClipSpeed(
     command->setRippleAllTracks(false);
     MAIN.undoStack()->push(command);
     return true;
+}
+
+/// The keyframes of transition.rect that keep the subject of \a resource in a window of
+/// \a window (0 to 1 of the picture's width) over the parts \a ranges (frames) of it, for
+/// reframe_vertical. \a rectFor gives the rectangle for a center; \a filterIn and
+/// \a filterOut get the frames the filter covers (the keyframes count from filterIn).
+/// Returns an empty string when the file cannot be read.
+QString followSubject(const QString &resource,
+                      QList<QPair<int, int>> ranges,
+                      double window,
+                      const std::function<QString(double)> &rectFor,
+                      int &filterIn,
+                      int &filterOut)
+{
+    Mlt::Producer producer(MLT.profile(), resource.toUtf8().constData());
+    if (!producer.is_valid() || ranges.isEmpty())
+        return QString();
+    std::sort(ranges.begin(), ranges.end());
+    filterIn = ranges.first().first;
+    filterOut = filterIn;
+    for (const auto &range : ranges)
+        filterOut = qMax(filterOut, range.second);
+    // Small pictures are enough to find a subject, and quick to make.
+    constexpr int kWidth = 192, kHeight = 108;
+    auto picture = [&](int position) { return MLT.image(producer, position, kWidth, kHeight); };
+    const double fps = MLT.profile().fps();
+    QStringList keyframes;
+    auto keyframe = [&](int position, bool hold, double center) {
+        keyframes << QStringLiteral("%1%2%3")
+                         .arg(position - filterIn)
+                         .arg(hold ? QStringLiteral("|=") : QStringLiteral("="))
+                         .arg(rectFor(center));
+    };
+    for (const auto &range : ranges) {
+        const int length = range.second - range.first + 1;
+        // Twice a second, at most 200 pictures per part.
+        const int step = qMax(qMax(1, qRound(fps / 2.0)), length / 200 + 1);
+        QList<int> positions;
+        for (int position = range.first; position <= range.second; position += step)
+            positions << position;
+        if (positions.last() != range.second)
+            positions << range.second;
+        QList<QImage> frames;
+        for (const int position : positions)
+            frames << picture(position);
+        const auto path = Framing::follow(frames, window, step / fps);
+        for (int i = 0; i < positions.size(); ++i) {
+            const double center = path.centers.at(i);
+            const bool cutNext = i + 1 < positions.size() && path.cuts.at(i + 1);
+            // Leave out a keyframe that only repeats its neighbours.
+            if (i > 0 && i + 1 < positions.size() && !cutNext && !path.cuts.at(i)
+                && qFuzzyCompare(center, path.centers.at(i - 1))
+                && qFuzzyCompare(center, path.centers.at(i + 1)))
+                continue;
+            keyframe(positions.at(i), false, center);
+            if (!cutNext)
+                continue;
+            // The frame of the cut, between two pictures: the window jumps there.
+            int before = positions.at(i), after = positions.at(i + 1);
+            QImage last = frames.at(i);
+            while (after - before > 1) {
+                const int middle = (before + after) / 2;
+                const auto image = picture(middle);
+                if (Framing::isCut(image, last)) {
+                    after = middle;
+                } else {
+                    before = middle;
+                    last = image;
+                }
+            }
+            if (before > positions.at(i))
+                keyframe(before, true, center);
+            else
+                keyframes.last().replace(QLatin1String("="), QLatin1String("|="));
+            if (after < positions.at(i + 1))
+                keyframe(after, false, path.centers.at(i + 1));
+        }
+    }
+    return keyframes.join(QLatin1Char(';'));
 }
 
 EditPlan::Context planContext()
@@ -4511,12 +4591,15 @@ void AiTools::registerTools(Mcp::Server &server)
         "Reframe vertical",
         "Makes a vertical (9:16) version of the project for Reels, Shorts or TikTok: a new "
         "project file next to the current one, where each clip fills the vertical frame "
-        "(centered, cropping the sides), and opens it. The current project is not changed; "
-        "it must be saved first (save_project). Then move a clip's framing with "
+        "(cropping the sides), and opens it. With follow, the crop of each video clip "
+        "follows its subject (what moves, people) like a camera operator: calm, with a jump "
+        "only at a cut; otherwise it is centered. The current project is not changed; it "
+        "must be saved first (save_project). Then move a clip's framing with "
         "set_filter_param on its Size, Position & Rotate filter.",
         R"json({"type": "object",
                 "properties": {
                   "name": {"type": "string", "description": "File name of the new project (default: the current name + \" (9x16)\")."},
+                  "follow": {"type": "boolean", "description": "Follow the subject of each video clip (default false: centered). Takes a few seconds per minute of video."},
                   "overwrite": {"type": "boolean"}},
                 "additionalProperties": false})json",
         editing(false, true),
@@ -4570,6 +4653,11 @@ void AiTools::registerTools(Mcp::Server &server)
                 }
                 // The clips of the video tracks fill the frame.
                 QSet<QString> videoProducers;
+                // The parts of each producer that the timeline uses (frames), to follow.
+                QHash<QString, QList<QPair<int, int>>> ranges;
+                Mlt::Producer timeline(MLT.profile(), "color", "black");
+                const bool follow = arguments.value("follow").toBool();
+                int followed = 0;
                 const auto playlists = dom.elementsByTagName("playlist");
                 for (int i = 0; i < playlists.size(); ++i) {
                     const auto playlist = playlists.at(i).toElement();
@@ -4583,8 +4671,12 @@ void AiTools::registerTools(Mcp::Server &server)
                     if (audio)
                         continue;
                     for (auto entry = playlist.firstChildElement("entry"); !entry.isNull();
-                         entry = entry.nextSiblingElement("entry"))
+                         entry = entry.nextSiblingElement("entry")) {
                         videoProducers.insert(entry.attribute("producer"));
+                        ranges[entry.attribute("producer")].append(
+                            {timeline.time_to_frames(entry.attribute("in").toUtf8().constData()),
+                             timeline.time_to_frames(entry.attribute("out").toUtf8().constData())});
+                    }
                 }
                 auto property = [&dom](const QString &name, const QString &value) {
                     auto element = dom.createElement("property");
@@ -4605,8 +4697,10 @@ void AiTools::registerTools(Mcp::Server &server)
                             properties.insert(child.attribute("name"), child.text());
                         if (properties.value("mlt_service") == QLatin1String("color"))
                             continue; // titles and backgrounds already fill the frame
-                        // The clip reaches the filter fitted into the vertical frame (with
-                        // bars): enlarge it until the picture covers the frame, centered.
+                        // With fill, the picture is scaled into the rectangle keeping its
+                        // shape: a rectangle as tall as the frame (as wide, for a picture
+                        // narrower than 9:16) covers it, and its x chooses what is seen.
+                        // (Without fill, an export keeps the picture at its own size.)
                         double aspect = double(width) / height;
                         const double mediaWidth = properties.value("meta.media.width").toDouble();
                         const double mediaHeight = properties.value("meta.media.height").toDouble();
@@ -4618,23 +4712,53 @@ void AiTools::registerTools(Mcp::Server &server)
                             aspect = mediaWidth * (num > 0 && den > 0 ? num / den : 1.0)
                                      / mediaHeight;
                         }
-                        double fitWidth = newWidth, fitHeight = newWidth / aspect;
-                        if (fitHeight > newHeight) {
-                            fitHeight = newHeight;
-                            fitWidth = newHeight * aspect;
+                        const double pictureWidth = qMax(double(newWidth), newHeight * aspect);
+                        const double pictureHeight = pictureWidth / aspect;
+                        // The rectangle that puts \a center (0 to 1 of the picture's width) in
+                        // the middle of the vertical frame, with the picture covering it.
+                        auto rectFor = [&](double center) {
+                            const double x = qBound(newWidth - pictureWidth,
+                                                    newWidth / 2.0 - center * pictureWidth,
+                                                    0.0);
+                            return QStringLiteral("%1 %2 %3 %4 1")
+                                .arg(round3(x))
+                                .arg(round3((newHeight - pictureHeight) / 2.0))
+                                .arg(round3(pictureWidth))
+                                .arg(round3(pictureHeight));
+                        };
+                        auto rect = rectFor(0.5);
+                        int filterIn = -1, filterOut = -1;
+                        const auto service = properties.value("mlt_service");
+                        if (follow && !ranges.value(element.attribute("id")).isEmpty()
+                            && service != QLatin1String("qimage")
+                            && service != QLatin1String("pixbuf")) {
+                            QString resource = properties.value("resource");
+                            if (service != QLatin1String("timewarp")
+                                && QFileInfo(resource).isRelative())
+                                resource = current.dir().absoluteFilePath(resource);
+                            const auto keyframes
+                                = followSubject(service == QLatin1String("timewarp")
+                                                    ? QStringLiteral("timewarp:") + resource
+                                                    : resource,
+                                                ranges.value(element.attribute("id")),
+                                                newWidth / pictureWidth,
+                                                rectFor,
+                                                filterIn,
+                                                filterOut);
+                            if (!keyframes.isEmpty()) {
+                                rect = keyframes;
+                                ++followed;
+                            }
                         }
-                        const double scale = qMax(newWidth / fitWidth, newHeight / fitHeight);
-                        const double rectWidth = newWidth * scale, rectHeight = newHeight * scale;
-                        const auto rect = QStringLiteral("%1 %2 %3 %4 1")
-                                              .arg(round3((newWidth - rectWidth) / 2.0))
-                                              .arg(round3((newHeight - rectHeight) / 2.0))
-                                              .arg(round3(rectWidth))
-                                              .arg(round3(rectHeight));
                         auto filter = dom.createElement("filter");
+                        if (filterIn >= 0) {
+                            filter.setAttribute("in", filterIn);
+                            filter.setAttribute("out", filterOut);
+                        }
                         filter.appendChild(property("mlt_service", "affine"));
                         filter.appendChild(property(kShotcutFilterProperty, "affineSizePosition"));
-                        filter.appendChild(property("transition.fill", "0"));
-                        filter.appendChild(property("transition.distort", "1"));
+                        filter.appendChild(property("transition.fill", "1"));
+                        filter.appendChild(property("transition.distort", "0"));
                         filter.appendChild(property("transition.rect", rect));
                         filter.appendChild(property("transition.valign", "middle"));
                         filter.appendChild(property("transition.halign", "center"));
@@ -4654,14 +4778,18 @@ void AiTools::registerTools(Mcp::Server &server)
                     != QFileInfo(target).absoluteFilePath())
                     return failure(QStringLiteral("Shotcut could not open %1.")
                                        .arg(QDir::toNativeSeparators(target)));
-                return Mcp::ToolResult::success(
-                    QJsonObject{{"file", QDir::toNativeSeparators(target)},
-                                {"original", QDir::toNativeSeparators(current.absoluteFilePath())},
-                                {"size", QStringLiteral("%1x%2").arg(newWidth).arg(newHeight)},
-                                {"clips_reframed", reframed},
-                                {"next",
-                                 QStringLiteral("Check it with render_preview; export with the "
-                                                "same profiles (the size follows the shape).")}});
+                QJsonObject
+                    result{{"file", QDir::toNativeSeparators(target)},
+                           {"original", QDir::toNativeSeparators(current.absoluteFilePath())},
+                           {"size", QStringLiteral("%1x%2").arg(newWidth).arg(newHeight)},
+                           {"clips_reframed", reframed},
+                           {"next",
+                            QStringLiteral(
+                                "Check it with render_preview; export with the same profiles "
+                                "(the size follows the shape).")}};
+                if (follow)
+                    result["clips_following_the_subject"] = followed;
+                return Mcp::ToolResult::success(result);
             });
         });
 }
@@ -4693,7 +4821,8 @@ QString AiTools::instructions()
         "to change and apply again. Before saying that a video is done, check it with "
         "review_timeline and look at it with render_preview. add_subtitles burns in "
         "subtitles with a style (classic, bold, boxed or minimal, like titles) and "
-        "reframe_vertical makes a 9:16 copy for reels. set_clip_speed gives a clip slow "
+        "reframe_vertical makes a 9:16 copy for reels (follow: true keeps each subject in the "
+        "frame). set_clip_speed gives a clip slow "
         "motion or plays it faster, speed_ramp changes its speed gradually, and adjust_color "
         "corrects or grades the color of a clip or of the whole video (a plan has speed and "
         "grade for each clip too).\n\n"

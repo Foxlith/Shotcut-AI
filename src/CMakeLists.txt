@@ -108,6 +108,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   aiagentserver.cpp aiagentserver.h
   ai/aitools.cpp ai/aitools.h
   ai/editplan.cpp ai/editplan.h
+  ai/framing.cpp ai/framing.h
   ai/clientsetup.cpp ai/clientsetup.h
   ai/mcpprotocol.cpp ai/mcpprotocol.h
   main.cpp

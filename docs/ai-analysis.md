@@ -67,6 +67,7 @@ Si no se indica modelo, `transcribe` usa el elegido en *Speech to Text* o el mej
 | `analyze_audio` | Volumen integrado (LUFS), rango, pico real, silencios y, en música, el tempo y los beats para cortar al ritmo. |
 | `transcribe` | La voz con tiempos: frases y, si se pide, cada palabra con su inicio y fin. Escribe también un archivo SRT. |
 | `analyze_folder` | Índice de una carpeta de material: tipo, duración y (por defecto) escenas, volumen y tempo de cada archivo. |
+| `match_script` | Asigna material a un guion: para cada escena, en orden, las tomas que mejor encajan por lo que se dice en ellas (transcripciones), por el nombre del archivo y la carpeta, y por las descripciones que dé la IA (lo que vio con `contact_sheet`). Cada toma la usa una sola escena y cada una dice por qué se eligió; las escenas sin material se señalan con qué hacer. |
 | `download_model` | Descarga un modelo de Whisper a la carpeta que usa Shotcut AI. |
 | `get_jobs` | Estado y progreso de los trabajos largos y, para uno, su resultado. |
 | `cancel_job` | Detiene un trabajo en marcha. |
@@ -83,6 +84,7 @@ Si no se indica modelo, `transcribe` usa el elegido en *Speech to Text* o el mej
 
 - «Analiza la carpeta `C:\Videos\viaje` y dime qué tomas tengo.»
 - «Enséñame una hoja de miniaturas de `playa.mp4`, una por escena.»
+- «Este es el guion de mi vídeo: busca en `C:\Videos\viaje` qué toma va en cada escena.»
 - «Transcribe la entrevista y quita los silencios de más de 0,7 segundos.»
 - «¿A qué tempo va `musica.mp3`? Pon los cortes en los beats.»
 

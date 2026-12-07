@@ -1,4 +1,4 @@
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Test)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Test)
 
 add_executable(test_gpuinfo
   test_gpuinfo.cpp
@@ -43,6 +43,14 @@ add_executable(test_edit_plan
 target_include_directories(test_edit_plan PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_edit_plan PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME edit_plan COMMAND test_edit_plan)
+
+add_executable(test_framing
+  test_framing.cpp
+  ${CMAKE_SOURCE_DIR}/src/ai/framing.cpp
+)
+target_include_directories(test_framing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_framing PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+add_test(NAME framing COMMAND test_framing)
 
 add_executable(test_anthropic_provider
   test_anthropic_provider.cpp

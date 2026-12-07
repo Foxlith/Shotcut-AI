@@ -695,6 +695,39 @@
     - 6.4 con otras IAs;
     - `run_ai_evals.py` con una clave real (Fox).
   - `ctest` 12/12. `--fast`: **908/908 (exit 0)**. clang-format-14 limpio.
+- **Etapa 8: seguir al sujeto en 9:16 (3.7) y asignar escenas (5.4) (`src/ai/framing.*` (nuevo), `src/ai/aitools.cpp`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/test_framing.cpp` (nuevo), `scripts/shotcut_analysis.py`, `tests/live_analysis_smoke.py`, `tests/test_stage8_follow_match_verification.py` (nuevo), `tests/run_e2e_tests.py`, test de la fase 9, `ai/plugin/skills/editor-video/SKILL.md`, `docs/*`):** [COMPLETADO — PROBADO EN LA EXPORTACIÓN REAL]
+  - **`Framing`** (solo Qt Gui):
+    - interés por columna: movimiento ×3, piel ×2 (caja YCbCr) y detalle ×1, cada uno normalizado;
+    - la ventana que más interés contiene, con un leve sesgo al centro, y luego centrada en su centro de masa;
+    - un corte cuando el gris medio cambia más de 38;
+    - trayectoria: mediana de 3 dentro de cada plano, zona muerta del 6 %, paneo máximo del 22 % del ancho por segundo y salto en los cortes.
+  - **`reframe_vertical` con `follow`:**
+    - toma imágenes de 192×108 dos veces por segundo (como mucho 200 por tramo) de cada tramo que usa la línea de tiempo;
+    - busca por bisección el fotograma exacto de cada corte (`|=` antes, para saltar sin barrido);
+    - el filtro lleva `in`/`out` del clip y fotogramas clave relativos;
+    - unos 0,5 s para un clip de 7 s.
+  - **Arreglo de la Etapa 6 (importante):**
+    - lo de que «el modo rellenar no sirve» y «exportación que llena el cuadro» era falso: lo miré en la vista previa (`get_frame`), que dibuja distinto;
+    - en la exportación real, `fill=0` dejaba la imagen a su tamaño original (640×360 dentro de 1080×1920);
+    - ahora `fill=1`, `distort=0` y un rectángulo del tamaño de la imagen que cubre el cuadro, cuya `x` elige lo que se ve;
+    - lección: comprobar siempre en la **exportación** (o con `melt`) y no solo con `get_frame`.
+  - **`match_script`:**
+    - tomas por escena a partir de frases de las transcripciones en caché (las cortas se unen hasta 10 s), del nombre del archivo y la carpeta, y de `descriptions`;
+    - raíces aproximadas para español e inglés, quitando acentos y palabras vacías, con peso IDF;
+    - la mejor toma de cada escena no se repite;
+    - las escenas sin material salen en `unmatched`, con qué hacer;
+    - `speech` transcribe lo que falte.
+  - **Pruebas:**
+    - `test_framing.cpp`, 5 casos;
+    - `test_stage8_follow_match_verification.py`, 6 casos, con `match_script` real sobre transcripciones en caché;
+    - `live_analysis_smoke.py` con `match_script`.
+    - Verificado exportando: con `follow`, el sujeto va del 0,50 al 0,62 del ancho y sigue centrado tras el corte; la versión estática lo pierde.
+  - **Pendiente:**
+    - Ken Burns y la imagen dentro de imagen (3.7);
+    - generar recursos (5.5, opcional);
+    - 6.4 con otras IAs;
+    - `run_ai_evals.py` con una clave real (Fox).
+  - `ctest` 13/13. `--fast`: **914/914 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -722,7 +755,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 908 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 914 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

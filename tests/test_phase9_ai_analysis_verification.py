@@ -61,7 +61,7 @@ ROADMAP = PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"
 
 ANALYSIS_TOOLS = ["check_setup", "probe_media", "describe_clip", "detect_scenes",
                   "contact_sheet", "analyze_audio", "transcribe", "analyze_folder",
-                  "download_model", "get_jobs", "cancel_job"]
+                  "match_script", "download_model", "get_jobs", "cancel_job"]
 
 
 def read(path):

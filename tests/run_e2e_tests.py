@@ -141,6 +141,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     print("  20. tests.test_stage5_in_app_chat_verification (Stage 5: Claude in the chat panel)")
     print("  21. tests.test_stage6_review_style_verification (Stage 6: review, styles, evals)")
     print("  22. tests.test_stage7_speed_color_verification (Stage 7: speed and color)")
+    print("  23. tests.test_stage8_follow_match_verification (Stage 8: follow the subject, match a script)")
     print("=" * 78)
 
     import tests.test_adversarial_branding_m1_dark
@@ -165,6 +166,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     import tests.test_stage5_in_app_chat_verification
     import tests.test_stage6_review_style_verification
     import tests.test_stage7_speed_color_verification
+    import tests.test_stage8_follow_match_verification
 
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
@@ -207,6 +209,7 @@ def run_tier5_adversarial(verbose=False, no_gui=False):
     suite.addTests(loader.loadTestsFromModule(tests.test_stage5_in_app_chat_verification))
     suite.addTests(loader.loadTestsFromModule(tests.test_stage6_review_style_verification))
     suite.addTests(loader.loadTestsFromModule(tests.test_stage7_speed_color_verification))
+    suite.addTests(loader.loadTestsFromModule(tests.test_stage8_follow_match_verification))
 
     # 3. Runtime UI & stress recovery
     if no_gui:

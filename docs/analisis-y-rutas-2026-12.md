@@ -298,6 +298,18 @@ Los puntos 3.6 y 3.8 de la hoja de ruta.
 
   La prueba en vivo del CI lo comprueba y lo deshace. Arreglado de paso: poner un entero donde un filtro tenía una fracción (0 sobre 0,125) no cambiaba nada.
 
+### Etapa 8 — Seguir al sujeto y asignar escenas (M)
+
+- [x] `reframe_vertical` con `follow`: el encuadre 9:16 de cada clip sigue a su sujeto.
+  - Sin modelo de visión: se fija en lo que se mueve, el tono de piel y el detalle (`src/ai/framing.*`, con 7 pruebas unitarias).
+  - Se mueve como lo haría un cámara: con zona muerta, paneo limitado y salto solo en los cortes, cuyo fotograma busca por bisección.
+  - Escribe fotogramas clave en el *Tamaño, posición y rotación* de cada clip, que se pueden retocar.
+- [x] **Arreglo importante:** desde la Etapa 6, la copia vertical **exportada** no llenaba el cuadro. Con `fill=0`, MLT deja la imagen en su tamaño original; la vista previa no lo mostraba, que fue con lo que lo comprobé entonces. Ahora el rectángulo cubre el cuadro con `fill=1`.
+- [x] `match_script` (5.4) en `shotcut-analysis`: qué toma va en cada escena del guion, con su razón.
+- ✅ Verificado en la exportación real:
+  - con un vídeo de prueba (una persona que cruza el plano y un corte a otro plano), la versión estática pierde al sujeto y la que sigue lo mantiene en el centro (0,50–0,62 del ancho), también tras el corte;
+  - `match_script` acierta en un guion de 5 escenas (frase dicha, nombre de archivo, descripción) y señala la que no tiene material.
+
 ### Siempre, en paralelo
 
 - **Fox:**

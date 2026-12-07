@@ -34,8 +34,8 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "media"))
 import make_samples  # noqa: E402
 
 TOOLS = {"check_setup", "probe_media", "describe_clip", "detect_scenes", "contact_sheet",
-         "analyze_audio", "transcribe", "analyze_folder", "download_model", "get_jobs",
-         "cancel_job"}
+         "analyze_audio", "transcribe", "analyze_folder", "match_script", "download_model",
+         "get_jobs", "cancel_job"}
 
 
 class Failure(Exception):
@@ -160,6 +160,15 @@ def media_checks(server, folder, manifest):
     index, _ = server.tool("analyze_folder", {"path": folder, "wait": 120})
     check(index.get("files") == len(manifest), "analyze_folder: %s files, %s"
           % (index.get("files"), index.get("types")))
+    matched, _ = server.tool("match_script", {
+        "path": folder, "scenes": ["The scenes of the test", "Una foto fija", "Un perro"],
+        "descriptions": {"still.png": "una foto fija de prueba"}, "wait": 120})
+    best = [scene["takes"][0]["path"] if scene["takes"] else None
+            for scene in matched["scenes"]]
+    check(best[0] and best[0].endswith("scenes.mp4") and best[1].endswith("still.png")
+          and best[2] is None and matched["unmatched"] == [2],
+          "match_script: scenes.mp4 by its name, still.png by its description, nothing for "
+          "a dog")
     server.tool("probe_media", {"path": os.path.join(folder, "missing.mp4")}, expect_error=True)
     print("  ok  a missing file is a tool error")
 

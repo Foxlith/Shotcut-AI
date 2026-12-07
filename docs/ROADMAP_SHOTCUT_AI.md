@@ -250,7 +250,7 @@ usa.
 
 - **Hecho en la Etapa 6 (dic. 2026):**
   - 3.4 y 4.x: `add_subtitles`, `render_preview` (hoja de contactos, y borrador con `export_video draft`) y `review_timeline` (negros, cortes de un instante, textos cortos o a la vez, audio y final, más una lista de comprobación);
-  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada; seguir al sujeto y el Ken Burns siguen pendientes.
+  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada. En la Etapa 8, con `follow`, el encuadre sigue al sujeto de cada plano. Quedan pendientes el Ken Burns y la imagen dentro de imagen.
 - **Hecho en la Etapa 7 (dic. 2026):**
   - 3.6: `set_clip_speed` (de 0,1x a 20x, como el campo *Velocidad* de Shotcut) y `speed_ramp` (tramos cortos con velocidades graduales; funciona con cualquier vídeo, a diferencia de *Time Remap*, que no admite archivos con B-frames). Los clips del EditPlan aceptan `speed` y `keep_pitch`, y `export_edit_plan` los devuelve.
   - 3.8: `adjust_color` (brillo, contraste, saturación, temperatura y LUT 3D, en un clip o en todo el vídeo) con los filtros de Shotcut; en el EditPlan, `grade`. El brillo hace de exposición.
@@ -265,14 +265,17 @@ usa.
 - [x] **5.3** **Estilos** como archivos reutilizables (`estilos/*.json` + descripción): `reel_dinamico`,
       `vlog`, `tutorial`, `entrevista`, `trailer`, `corporativo`. Cada uno define ritmo, transiciones,
       tipografía, subtítulos y tratamiento de audio.
-- [ ] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
+- [x] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
       los clips que mejor encajan con cada escena, usando transcripción y descripciones visuales.
 - [ ] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
       imágenes o vídeo generados. Cada generador como un MCP aparte y sustituible.
 - [x] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
       comando.
 
-- **Hecho:** 5.1 (`ai/plugin/skills/editor-video/brief.md`), 5.2 (Skill), 5.3 (6 estilos en `estilos/`) y 5.6 (plugin `ai/plugin` y `.claude-plugin/marketplace.json`). Pendientes: 5.4 y 5.5.
+- **Hecho:**
+  - 5.1 (`ai/plugin/skills/editor-video/brief.md`), 5.2 (Skill), 5.3 (6 estilos en `estilos/`) y 5.6 (plugin `ai/plugin` y `.claude-plugin/marketplace.json`);
+  - 5.4 en la Etapa 8: `match_script` en `shotcut-analysis`. Para cada escena del guion, propone tomas por lo que se dice (transcripciones), por los nombres de archivos y carpetas, y por las descripciones visuales que dé la IA tras mirar las hojas de miniaturas. Cada toma se usa una vez y lleva su razón.
+- Pendiente: 5.5 (opcional).
 
 ### Fase 6 — Calidad y evaluación
 
