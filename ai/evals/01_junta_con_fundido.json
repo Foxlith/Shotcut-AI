@@ -1,0 +1,26 @@
+{
+  "id": "junta_con_fundido",
+  "title": "Unir dos clips con un fundido y un título",
+  "request": "Junta clip_a y clip_b con un fundido cruzado de medio segundo y pon el título «Mi viaje» durante los primeros 2 segundos.",
+  "plan": {
+    "version": 1, "mode": "replace",
+    "media": {"a": {"path": "${media}/clip_a.mp4"}, "b": {"path": "${media}/clip_b.mp4"}},
+    "tracks": [
+      {"type": "video", "items": [
+        {"media": "a"},
+        {"media": "b", "transition_in": {"type": "crossfade", "duration": 0.5}}]},
+      {"type": "text", "items": [{"text": "Mi viaje", "start": 0, "duration": 2, "position": "center"}]}]
+  },
+  "clip_by_clip": [
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_a.mp4"}},
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_b.mp4", "track": "V1"}},
+    {"tool": "add_transition", "arguments": {"track": "V1", "clip": 1, "duration": 0.5}},
+    {"tool": "add_title", "arguments": {"text": "Mi viaje", "start": 0, "duration": 2, "position": "center"}}
+  ],
+  "checks": [
+    {"type": "duration", "min": 13.3, "max": 13.7},
+    {"type": "clips", "count": 2},
+    {"type": "crossfades", "min": 1},
+    {"type": "text", "contains": "Mi viaje", "start_max": 0.1}
+  ]
+}

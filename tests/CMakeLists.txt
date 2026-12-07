@@ -36,6 +36,14 @@ target_include_directories(test_update_check PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_update_check PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME update_check COMMAND test_update_check)
 
+add_executable(test_edit_plan
+  test_edit_plan.cpp
+  ${CMAKE_SOURCE_DIR}/src/ai/editplan.cpp
+)
+target_include_directories(test_edit_plan PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_edit_plan PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME edit_plan COMMAND test_edit_plan)
+
 add_executable(test_dataqueue
   test_dataqueue.cpp
 )

@@ -42,6 +42,12 @@ def tool(source, name):
     return flat(source[start:following if following > 0 else len(source)])
 
 
+def helper(source, signature):
+    """A function of the anonymous namespace (Stage 4 shares them with apply_edit_plan)."""
+    start = source.index(signature)
+    return flat(source[start:source.index("\n}\n", start)])
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.source = read(TOOLS)
@@ -55,7 +61,8 @@ class TestX1Export(Base):
         self.assertIn("if (width >= height)", size[:600])
 
     def test_like_the_export_panel(self):
-        body = tool(self.source, "export_video")
+        self.assertIn("return startExport(*profile, target);", tool(self.source, "export_video"))
+        body = helper(self.source, "Mcp::ToolResult startExport(")
         self.assertIn("MLT.saveXML(xmlPath, MAIN.multitrack(), false, &tmp, false);", body)
         self.assertIn('consumer.setAttribute("mlt_service", "avformat");', body)
         self.assertIn('consumer.setAttribute("vcodec", "libx264");', body)
@@ -66,10 +73,12 @@ class TestX1Export(Base):
         self.assertIn("JOBS.add(job);", body)
 
     def test_safety(self):
-        body = tool(self.source, "export_video")
-        self.assertIn('QFileInfo::exists(target) && !arguments.value("overwrite").toBool()', body)
-        self.assertIn("dom.toString(0).contains(QDir::fromNativeSeparators(target))", body)
-        self.assertIn("JOBS.targetIsInProgress(target)", body)
+        self.assertIn("checkExportTarget(*profile,", tool(self.source, "export_video"))
+        check = helper(self.source, "bool checkExportTarget(")
+        self.assertIn("QFileInfo::exists(target) && !overwrite", check)
+        self.assertIn("JOBS.targetIsInProgress(target)", check)
+        self.assertIn("dom.toString(0).contains(QDir::fromNativeSeparators(target))",
+                      helper(self.source, "Mcp::ToolResult startExport("))
 
     def test_jobs(self):
         status = flat(self.source[self.source.index("QString jobStatus(AbstractJob *job)"):])[:900]
@@ -94,12 +103,14 @@ class TestT1Transition(Base):
 class TestH1Title(Base):
     def test_text_filter_on_a_titles_track(self):
         body = tool(self.source, "add_title")
-        self.assertIn('Mlt::Producer clipProducer(MLT.profile(), "color:#00000000");', body)
-        self.assertIn('addClipFilter(track, clip, QStringLiteral("dynamicText"), parameters, error)',
-                      body)
+        self.assertIn("const int clip = placeTitle(track,", body)
         self.assertIn("titlesTrack(created)", body)
-        for position in ("top", "bottom"):
-            self.assertIn('QLatin1String("%s")' % position, body)
+        place = helper(self.source, "int placeTitle(")
+        self.assertIn('Mlt::Producer clipProducer(MLT.profile(), "color:#00000000");', place)
+        self.assertIn('addClipFilter(track, clip, QStringLiteral("dynamicText"), parameters, error)',
+                      place)
+        for position in ("top", "center", "bottom"):
+            self.assertIn('{"%s", "' % position, self.source)
         titles = flat(self.source[self.source.index("int titlesTrack(bool &created)"):])[:900]
         self.assertIn('AiTools::tr("Titles")', titles)
         self.assertIn("timeline()->addVideoTrack()", titles)

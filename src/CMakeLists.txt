@@ -105,6 +105,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   jobs/whisperjob.cpp jobs/whisperjob.h
   aiagentserver.cpp aiagentserver.h
   ai/aitools.cpp ai/aitools.h
+  ai/editplan.cpp ai/editplan.h
   ai/clientsetup.cpp ai/clientsetup.h
   ai/mcpprotocol.cpp ai/mcpprotocol.h
   main.cpp

@@ -578,6 +578,10 @@ Se copiaron los comandos para que puedas ejecutarlos en una terminal.</translati
         <source>Titles</source>
         <translation>Títulos</translation>
     </message>
+    <message>
+        <source>Apply edit plan</source>
+        <translation>Aplicar plan de edición</translation>
+    </message>
 </context>
 <context>
     <name>AlignAudioDialog</name>

@@ -577,8 +577,9 @@ class TestPhase9ApplicationFixes(unittest.TestCase):
         self.assertIn("#ifdef Q_OS_WIN", local)
         self.assertIn('qEnvironmentVariable("LOCALAPPDATA")', local)
         # Every tool that opens a file looks for the private copy.
-        # Stage 3 added export_video, which also takes paths from the AI.
-        self.assertEqual(self.tools.count("localPath("), 6)
+        # Stage 3 added export_video, which also takes paths from the AI, and Stage 4 the
+        # media of an EditPlan.
+        self.assertEqual(self.tools.count("localPath("), 7)
         self.assertIn("Microsoft Store", block(self.tools, "QString fileNotFound("))
         self.assertEqual(self.tools.count('QStringLiteral("File not found: %1")'), 1)
 

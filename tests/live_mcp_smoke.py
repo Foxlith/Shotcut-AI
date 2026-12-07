@@ -34,6 +34,8 @@ REQUIRED_TOOLS = {
     # Stage 3: finishing a video.
     "export_video", "get_jobs", "add_transition", "add_title", "set_volume", "normalize_audio",
     "add_marker", "list_markers",
+    # Stage 4: a whole edit in one call.
+    "apply_edit_plan", "export_edit_plan",
 }
 
 
@@ -237,6 +239,76 @@ def editing_checks(client, media):
           "undo returns the playlist and the timeline to the start")
 
 
+def plan_without_ids(plan):
+    """A plan with paths instead of media ids, to compare two exports."""
+    paths = {key: value["path"] for key, value in plan.get("media", {}).items()}
+    copy = json.loads(json.dumps(plan))
+    copy.pop("media", None)
+    for track in copy["tracks"]:
+        for item in track["items"]:
+            if "media" in item:
+                item["media"] = paths[item["media"]]
+    return copy
+
+
+def edit_plan_checks(client, media):
+    """Stage 4: a whole edit as one EditPlan, one undo step, and back as a plan."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace",
+        "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    check(probe.get("valid") and length > 0, "apply_edit_plan dry_run: %s is %.2f s"
+          % (os.path.basename(media), length))
+    after_dry, _ = tool(client, "get_timeline")
+    check(after_dry["tracks"] == before["tracks"], "dry_run changes nothing")
+    half = round(length / 2, 3)
+    plan = {"version": 1, "mode": "replace",
+            "media": {"clip": {"path": path}},
+            "tracks": [
+                {"type": "video", "items": [
+                    {"media": "clip", "in": 0, "out": half, "fade_in": 0.2},
+                    {"media": "clip", "in": half, "out": length,
+                     "transition_in": {"type": "crossfade", "duration": round(min(0.2, half / 4), 3)}}]},
+                {"type": "text", "items": [{"text": "Shotcut AI", "start": 0, "duration": 1,
+                                            "position": "bottom"}]},
+                {"type": "audio", "items": [{"media": "clip", "out": half, "volume_db": -6}]}],
+            "markers": [{"time": half, "text": "middle"}]}
+    wrong, _ = tool(client, "apply_edit_plan", {"plan": dict(plan, tracks=[
+        {"type": "video", "items": [{"media": "clip", "out": length + 60, "fadein": 1}]}])},
+        expect_error=True)
+    check("tracks[0].items[0]" in str(wrong), "a wrong plan is refused with where to fix it")
+    applied, _ = tool(client, "apply_edit_plan", {"plan": plan})
+    codes = [track["code"] for track in applied["timeline"]["tracks"]]
+    check(sorted(codes) == ["A1", "V1", "V2"], "apply_edit_plan builds V1, V2 and A1 (%s)"
+          % ", ".join(codes))
+    exported, _ = tool(client, "export_edit_plan")
+    first = exported["plan"]
+    video = first["tracks"][0]["items"]
+    check(len(video) == 2 and video[1].get("transition_in", {}).get("type") == "crossfade",
+          "export_edit_plan gives back both clips and the crossfade")
+    check(first["tracks"][2]["items"][0].get("volume_db") == -6
+          and first["tracks"][1]["items"][0].get("text") == "Shotcut AI",
+          "export_edit_plan gives back the volume and the text")
+    tool(client, "apply_edit_plan", {"plan": first})
+    again, _ = tool(client, "export_edit_plan")
+    check(plan_without_ids(again["plan"]) == plan_without_ids(first),
+          "applying the exported plan rebuilds the same edit")
+    tool(client, "undo")
+    tool(client, "redo")
+    redone, _ = tool(client, "export_edit_plan")
+    check(plan_without_ids(redone["plan"]) == plan_without_ids(first),
+          "undo and redo keep the plan's values")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "the plan is one step named %r"
+          % state["undo"]["undo"])
+    tool(client, "undo")
+    tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "two undo steps return the timeline to the start")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -256,6 +328,7 @@ def main():
             if not options.media:
                 raise Failure("--media is needed for the editing checks (or use --read-only)")
             editing_checks(client, options.media)
+            edit_plan_checks(client, options.media)
         if options.bridge:
             print("MCP through the stdio bridge %s" % options.bridge)
             bridge = BridgeClient(options.bridge, options.url, options.python)

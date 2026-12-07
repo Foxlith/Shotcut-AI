@@ -160,6 +160,41 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `normalize_audio` | Iguala la sonoridad de un clip a −14 LUFS (u otro valor) con *Normalizar: una pasada*. |
 | `add_marker` | Pone un marcador (o un rango) en la línea de tiempo con una nota. |
 | `list_markers` | Marcadores de la línea de tiempo: texto, inicio, fin y color. |
+| `apply_edit_plan` | Monta una edición entera desde un **EditPlan v1** (clips con entrada/salida, fundidos cruzados, fundidos, volumen, filtros, textos, marcadores y, si se pide, la exportación) en **una sola llamada y un solo paso de deshacer**. Primero revisa el plan: si algo está mal no cambia nada y dice dónde y cómo arreglarlo. Con `dry_run` solo lo revisa y cuenta lo que haría. |
+| `export_edit_plan` | El proyecto actual como EditPlan v1, para cambiarlo y volver a aplicarlo con `mode: replace`. |
+
+### EditPlan v1: una edición entera en una llamada
+
+En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo construye. Los tiempos van en segundos (o un *timecode*); `in` y `out` son del archivo; los clips de una pista van uno detrás de otro salvo que lleven `start`; los textos siempre llevan `start`.
+
+```json
+{
+  "version": 1,
+  "mode": "replace",
+  "media": {"a": {"path": "C:/Videos/playa.mp4"}, "m": {"path": "C:/Musica/verano.mp3"}},
+  "tracks": [
+    {"type": "video", "items": [
+      {"media": "a", "in": 3.2, "out": 6, "fade_in": 0.5},
+      {"media": "a", "in": 10, "out": 13.5,
+       "transition_in": {"type": "crossfade", "duration": 0.5},
+       "filters": [{"id": "brightness", "params": {"level": 1.1}}]}]},
+    {"type": "text", "items": [{"text": "Verano 2026", "start": 0, "end": 2.5, "position": "center"}]},
+    {"type": "audio", "items": [{"media": "m", "out": 6, "volume_db": -12, "fade_out": 2}]}
+  ],
+  "markers": [{"time": 3, "text": "clímax"}],
+  "export": {"profile": "draft"}
+}
+```
+
+- `mode`: `replace` (el plan es la edición entera; las pistas son V1, V2… y A1, A2… en el orden del plan) o `add` (añade a lo que hay; `"track": "V1"` continúa esa pista, y un fundido cruzado puede empezar sobre su último clip). Si la línea de tiempo tiene clips, hay que decirlo.
+- `media`: claves cortas para los archivos; un clip también acepta un id como `m1` (de `get_timeline`) o una ruta absoluta.
+- Clips: `media`, `in`, `out` (o `duration`), `start`, `transition_in` (`crossfade` o `cut`, con `duration`), `fade_in`, `fade_out`, `volume_db`, `loudness_lufs` y `filters` (ids de `list_filters`).
+- Textos (en pistas `text` o `video`): `text`, `start`, `end` (o `duration`), `position` (`top`, `center`, `bottom`), `color` y `background`.
+- `project` es opcional: un plan no cambia el modo de vídeo; si no coincide, o si `target_duration` no cuadra, la respuesta lo avisa.
+- Aún no: subtítulos, velocidad y *ducking* (Etapa 6); el plan los rechaza con un mensaje claro.
+- Si algo falla a mitad (por ejemplo, un filtro que solo se puede poner una vez), Shotcut AI deshace lo hecho: o se aplica todo o nada.
+
+**Evals:** `ai/evals/` tiene 5 encargos con su plan de referencia, la misma edición clip a clip y comprobaciones (duración, clips, fundidos, textos, música, tramos, marcadores, exportación). `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta de las dos maneras en la app abierta (el CI de Linux también): con el plan, **5 llamadas y 5 pasos de deshacer**; clip a clip, **30 llamadas y 29 pasos**, con el mismo resultado. `--grade plan.json --task id` revisa un plan escrito por una IA.
 
 ### Ejemplos de peticiones
 
@@ -175,7 +210,7 @@ Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene
 | | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
 |---|---|---|
 | Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
-| Herramientas | Las 41 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Herramientas | Las 43 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
 | Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
 
 Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.
@@ -206,5 +241,6 @@ Cualquier herramienta de la tabla sirve como `command` (`open` equivale a `open_
 - `tests/test_mcp_protocol.cpp` (QtTest, en el CI de Linux): protocolo, HTTP, reglas de origen, configuraciones de los clientes, recetas y la configuración de Claude Desktop (fusión, copia `.bak`, archivo roto, Microsoft Store).
 - `tests/test_phase10_ai_beginner_ux_verification.py`: recetas, instrucciones, panel *Asistente IA*, *Conectar con Claude*, lanzador, instalador y traducciones.
 - `tests/test_phase8_ai_mcp_verification.py` (en `python tests/run_e2e_tests.py --fast`): seguridad, herramientas, esquemas, pasos de deshacer, menú y el puente de extremo a extremo contra un Shotcut AI simulado.
+- `tests/test_edit_plan.cpp` (QtTest): el validador del EditPlan (tiempos, colocación, fundidos cruzados, modo `add`, errores con su sitio).
 - `tests/live_mcp_smoke.py`: prueba contra la app abierta (`--read-only`, o `--media archivo` para editar y deshacer; `--bridge` para probar también el puente). El build de Windows la ejecuta con la app recién compilada.
 - `scripts/sc.py`: llama a cualquier herramienta desde una terminal, por ejemplo `python scripts/sc.py call get_timeline track=V1` o `python scripts/sc.py call split_clip track=V1 clip=0 position=3`.

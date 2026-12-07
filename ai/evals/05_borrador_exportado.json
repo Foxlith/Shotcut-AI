@@ -1,0 +1,20 @@
+{
+  "id": "borrador_exportado",
+  "title": "Montar y exportar un borrador",
+  "request": "Haz un vídeo con clip_a que entre y salga en fundido de 1 segundo y expórtalo en borrador para revisarlo.",
+  "plan": {
+    "version": 1, "mode": "replace",
+    "tracks": [{"type": "video", "items": [{"media": "${media}/clip_a.mp4", "fade_in": 1, "fade_out": 1}]}],
+    "export": {"profile": "draft", "path": "${out}/borrador_plan.mp4", "overwrite": true}
+  },
+  "clip_by_clip": [
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_a.mp4"}},
+    {"tool": "set_fade", "arguments": {"track": "V1", "clip": 0, "fade_in": 1, "fade_out": 1}},
+    {"tool": "export_video", "arguments": {"profile": "draft", "path": "${out}/borrador_clips.mp4", "overwrite": true}}
+  ],
+  "checks": [
+    {"type": "duration", "min": 5.9, "max": 6.1},
+    {"type": "fades", "fade_in_min": 0.95, "fade_out_min": 0.95},
+    {"type": "export_done"}
+  ]
+}

@@ -53,6 +53,9 @@ jobs:
           # The source tests read the code; this one runs Shotcut AI under Xvfb and edits a
           # project through MCP (add, split, filter, undo) and through the stdio bridge.
           apt-get install -y --no-install-recommends xvfb xauth python3 ffmpeg libmlt-data
+          # Exports run melt-7 from the folder of the program, like the packages ship it.
+          apt-get install -y --no-install-recommends melt || echo "Not available: melt"
+          if [ -x /usr/bin/melt ]; then ln -sf /usr/bin/melt install/bin/melt-7; fi
           # QML modules and MLT plugins one by one: a name that a Debian release lacks
           # must not stop the others.
           for package in libmlt7 frei0r-plugins \
@@ -77,6 +80,9 @@ jobs:
           done
           python3 tests/live_mcp_smoke.py --media "$PWD/samples/scenes.mp4" \
             --bridge install/share/shotcut/mcp/shotcut_mcp_bridge.py
+          # Stage 4.5: five edit-plan evals, each as one EditPlan and clip by clip.
+          python3 scripts/run_edit_plan_evals.py --make-media "$PWD/evals-media" \
+            --report evals-report.json
 
       - name: Log of the live check
         if: failure()

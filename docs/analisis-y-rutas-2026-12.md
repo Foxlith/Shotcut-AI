@@ -258,11 +258,11 @@ La primera release se publicará al fusionar este trabajo en `master`. Desde esa
 
 ### Etapa 4 — EditPlan (L), Entrega 3
 
-- [ ] **4.1** Esquema EditPlan v1 y validador con errores que la IA sepa corregir.
-- [ ] **4.2** `apply_edit_plan` como **un solo** paso deshacible.
-- [ ] **4.3** `export_edit_plan`.
-- [ ] **4.4** `dry_run`.
-- [ ] **4.5** Mínimo de 5 *evals* (adelantar parte de la Fase 6) para medir si el plan edita mejor que clip a clip.
+- [x] **4.1** Esquema EditPlan v1 y validador con errores que la IA sepa corregir.
+- [x] **4.2** `apply_edit_plan` como **un solo** paso deshacible.
+- [x] **4.3** `export_edit_plan`.
+- [x] **4.4** `dry_run`.
+- [x] **4.5** Mínimo de 5 *evals* (adelantar parte de la Fase 6) para medir si el plan edita mejor que clip a clip.
 
 ### Etapa 5 — Chat dentro de la app (M–L), ruta C
 

@@ -16,9 +16,11 @@
  */
 
 #include "aitools.h"
+#include "ai/editplan.h"
 
 #include "Logger.h"
 #include "actions.h"
+#include "commands/filtercommands.h"
 #include "commands/timelinecommands.h"
 #include "controllers/filtercontroller.h"
 #include "docks/playlistdock.h"
@@ -732,6 +734,10 @@ FilterController *filters()
 bool loadClipFilters(int trackIndex, int clipIndex, QString &error)
 {
     showProjectInPlayer();
+    // Select nothing first so that the Filters panel loads the clip again: after undo or
+    // redo it may still hold the clip as it was before.
+    timeline()->setSelection(QList<QPoint>());
+    timeline()->flushSelection();
     timeline()->setSelection(QList<QPoint>() << QPoint(clipIndex, trackIndex));
     timeline()->flushSelection();
     auto info = multitrack()->getClipInfo(trackIndex, clipIndex);
@@ -748,7 +754,7 @@ bool loadClipFilters(int trackIndex, int clipIndex, QString &error)
 
 bool isInternalProperty(const QString &name)
 {
-    static const QSet<QString> internal{"in", "out", "disable", "length", "eof", "kdenlive_id"};
+    static const QSet<QString> internal{"in", "out", "disable", "length", "eof", "kdenlive_id", "id"};
     return name.startsWith(QLatin1Char('_')) || name.startsWith(QLatin1String("shotcut:"))
            || name.startsWith(QLatin1String("mlt_")) || internal.contains(name);
 }
@@ -783,7 +789,7 @@ QJsonArray clipFiltersJson()
     return list;
 }
 
-bool setFilterParameters(QmlFilter *filter, const QJsonObject &parameters, QString &error)
+bool setFilterValues(QmlFilter *filter, const QJsonObject &parameters, QString &error)
 {
     for (auto it = parameters.constBegin(); it != parameters.constEnd(); ++it) {
         const auto &value = it.value();
@@ -804,6 +810,53 @@ bool setFilterParameters(QmlFilter *filter, const QJsonObject &parameters, QStri
         }
     }
     return true;
+}
+
+/// Makes filter \a row of the loaded clip the current one. Selecting it again reloads it:
+/// after undo or redo the panel may still hold the filter that undo took away.
+void selectFilter(int row)
+{
+    filters()->setCurrentFilter(-1);
+    filters()->setCurrentFilter(row);
+}
+
+/// The command pushed last on the undo stack, inside the open steps.
+const QUndoCommand *lastPushedCommand()
+{
+    auto stack = MAIN.undoStack();
+    const QUndoCommand *last = stack->count() > 0 ? stack->command(stack->count() - 1) : nullptr;
+    while (last && last->childCount() > 0)
+        last = last->child(last->childCount() - 1);
+    return last;
+}
+
+/// Sets parameters of a filter as one undoable change named \a description.
+bool setFilterParameters(QmlFilter *filter,
+                         const QString &description,
+                         const QJsonObject &parameters,
+                         QString &error)
+{
+    // The values before the change, as they are now (QmlFilter does not keep them up to
+    // date inside a step of the AI either).
+    if (!filters()->attachedModel()->isSourceClip())
+        filter->startUndoTracking();
+    const auto before = lastPushedCommand();
+    filter->startUndoParameterCommand(description);
+    const auto pushed = lastPushedCommand();
+    const bool ok = setFilterValues(filter, parameters, error);
+    // QmlFilter records the new values in the last top-level command of the undo stack. In
+    // a step of the AI that is the open step, not the filter's command inside it: record
+    // them here, or redo would bring back the old values.
+    auto stack = MAIN.undoStack();
+    if (pushed && pushed != before && pushed != stack->command(stack->count() - 1)) {
+        if (auto command = dynamic_cast<Filter::UndoParameterCommand *>(
+                const_cast<QUndoCommand *>(pushed))) {
+            for (auto it = parameters.constBegin(); it != parameters.constEnd(); ++it)
+                command->update(it.key());
+        }
+    }
+    filter->endUndoCommand();
+    return ok;
 }
 
 bool resolveFilterRow(const QJsonObject &arguments, int &row, QString &error)
@@ -1004,14 +1057,31 @@ int addClipFilter(
         return -1;
     MAIN.onFiltersDockTriggered(true);
     auto model = filters()->attachedModel();
-    const int row = model->add(meta);
+    auto serviceAt = [model](int row) -> void * {
+        std::unique_ptr<Mlt::Service> service(model->getService(row));
+        return service && service->is_valid() ? service->get_service() : nullptr;
+    };
+    QSet<void *> before;
+    for (int i = 0; i < model->rowCount(); ++i)
+        before.insert(serviceAt(i));
+    int row = model->add(meta);
     if (row < 0) {
         error = QStringLiteral("Shotcut could not add %1 (some filters can only be added "
                                "once).")
                     .arg(meta->name());
         return -1;
     }
-    filters()->setCurrentFilter(row);
+    QCoreApplication::processEvents();
+    // The row from add() can be off when the list was not refreshed yet (for example
+    // right after a fade, which adds filters too): use the filter that is new.
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const auto rowMeta = model->getMetadata(i);
+        if (rowMeta && rowMeta->uniqueId() == meta->uniqueId() && !before.contains(serviceAt(i))) {
+            row = i;
+            break;
+        }
+    }
+    selectFilter(row);
     QCoreApplication::processEvents();
     QmlFilter *filter = filters()->currentFilter();
     if (!filter || !filter->service().is_valid()) {
@@ -1021,9 +1091,7 @@ int addClipFilter(
     if (!model->isSourceClip())
         filter->startUndoTracking();
     if (!parameters.isEmpty()) {
-        filter->startUndoParameterCommand(meta->name());
-        const bool ok = setFilterParameters(filter, parameters, error);
-        filter->endUndoCommand();
+        const bool ok = setFilterParameters(filter, meta->name(), parameters, error);
         if (!ok)
             return -1;
     }
@@ -1065,6 +1133,662 @@ int titlesTrack(bool &created)
     return track;
 }
 
+/// The three places of a title: geometry and vertical alignment of Text: Simple.
+struct TitlePlace
+{
+    const char *position;
+    const char *geometry;
+    const char *valign;
+};
+
+const TitlePlace kTitlePlaces[] = {
+    {"top", "5%/5%:90%x20%", "top"},
+    {"center", "5%/30%:90%x40%", "middle"},
+    {"bottom", "5%/76%:90%x16%", "bottom"},
+};
+
+/// Places a text over the video on \a track from \a start for \a duration frames: a
+/// transparent clip with Shotcut's Text: Simple filter. Returns the clip, or -1 with error.
+int placeTitle(int track,
+               int start,
+               int duration,
+               const QString &text,
+               const QString &position,
+               const QColor &color,
+               bool background,
+               QString &error)
+{
+    // A transparent clip that carries the text.
+    Mlt::Producer clipProducer(MLT.profile(), "color:#00000000");
+    clipProducer.set("length", duration);
+    clipProducer.set_in_and_out(0, duration - 1);
+    clipProducer.set(kShotcutCaptionProperty, text.left(40).toUtf8().constData());
+    showProjectInPlayer();
+    timeline()->overwrite(track, start, MLT.XML(&clipProducer), false);
+    const int clip = clipStartingAt(track, start);
+    if (clip < 0) {
+        error = QStringLiteral("Shotcut could not place the title.");
+        return -1;
+    }
+    const TitlePlace *place = &kTitlePlaces[1];
+    for (const auto &candidate : kTitlePlaces) {
+        if (position == QLatin1String(candidate.position))
+            place = &candidate;
+    }
+    const QJsonObject parameters{{"argument", text},
+                                 {"geometry", place->geometry},
+                                 {"halign", "center"},
+                                 {"valign", place->valign},
+                                 {"fgcolour", color.name(QColor::HexArgb)},
+                                 {"olcolour", "#aa000000"},
+                                 {"outline", 3},
+                                 {"bgcolour", background ? "#99000000" : "#00000000"},
+                                 {"pad", background ? 12 : 0},
+                                 {"size", MLT.profile().height()},
+                                 {"shotcut:usePointSize", 0}};
+    if (addClipFilter(track, clip, QStringLiteral("dynamicText"), parameters, error) < 0)
+        return -1;
+    return clip;
+}
+
+/// Checks where an export goes (default: the Videos folder) and gives the full path.
+bool checkExportTarget(const ExportProfile &profile,
+                       const QString &path,
+                       bool overwrite,
+                       QString &target,
+                       QString &error)
+{
+    target = path.trimmed();
+    target = target.isEmpty() ? defaultExportPath(profile)
+                              : localPath(QDir::fromNativeSeparators(target));
+    if (QFileInfo(target).isRelative()) {
+        error = QStringLiteral("Give an absolute path for the video.");
+        return false;
+    }
+    if (!target.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive))
+        target += QStringLiteral(".mp4");
+    if (QFileInfo::exists(target) && !overwrite) {
+        error = QStringLiteral("%1 already exists: pass overwrite true, or another path.")
+                    .arg(QDir::toNativeSeparators(target));
+        return false;
+    }
+    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+        error = QStringLiteral("Cannot create the folder of %1.")
+                    .arg(QDir::toNativeSeparators(target));
+        return false;
+    }
+    if (JOBS.targetIsInProgress(target)) {
+        error = QStringLiteral("An export to %1 is already running.")
+                    .arg(QDir::toNativeSeparators(target));
+        return false;
+    }
+    return true;
+}
+
+/// Renders the timeline to \a target in the background, like the Export panel.
+Mcp::ToolResult startExport(const ExportProfile &profile, const QString &target)
+{
+    if (!MAIN.isMultitrackValid() || !MAIN.multitrack())
+        return failure(QStringLiteral("The timeline is empty: add clips first."));
+    // The project as MLT XML, like the Export panel.
+    QTemporaryFile tmp(Util::writableTemporaryFile(target));
+    if (!tmp.open())
+        return failure(QStringLiteral("Cannot create a temporary file."));
+    const auto xmlPath = tmp.fileName();
+    MLT.saveXML(xmlPath, MAIN.multitrack(), false, &tmp, false);
+    tmp.close();
+    QFile file(xmlPath);
+    if (!file.open(QIODevice::ReadOnly))
+        return failure(QStringLiteral("Cannot read the project."));
+    QDomDocument dom;
+    dom.setContent(&file);
+    file.close();
+    if (dom.toString(0).contains(QDir::fromNativeSeparators(target)))
+        return failure(QStringLiteral("The video cannot be written over a file of the project: "
+                                      "use another path."));
+    const auto playlists = dom.elementsByTagName("playlist");
+    for (int i = 0; i < playlists.length(); ++i)
+        playlists.item(i).toElement().setAttribute("autoclose", 1);
+
+    const auto size = exportSize(profile);
+    auto consumer = dom.createElement("consumer");
+    consumer.setAttribute("mlt_service", "avformat");
+    consumer.setAttribute("target", target);
+    consumer.setAttribute("f", "mp4");
+    consumer.setAttribute("movflags", "+faststart");
+    consumer.setAttribute("vcodec", "libx264");
+    consumer.setAttribute("crf", profile.crf);
+    consumer.setAttribute("preset", profile.preset);
+    consumer.setAttribute("pix_fmt", "yuv420p");
+    consumer.setAttribute("width", size.width());
+    consumer.setAttribute("height", size.height());
+    consumer.setAttribute("frame_rate_num", MLT.profile().frame_rate_num());
+    consumer.setAttribute("frame_rate_den", MLT.profile().frame_rate_den());
+    consumer.setAttribute("progressive", 1);
+    consumer.setAttribute("acodec", "aac");
+    consumer.setAttribute("ab", profile.audioBitrate);
+    consumer.setAttribute("ar", 48000);
+    consumer.setAttribute("channels", qMax(1, Settings.playerAudioChannels()));
+    consumer.setAttribute("real_time", -1);
+    const auto profiles = dom.elementsByTagName("profile");
+    if (profiles.isEmpty())
+        dom.documentElement().insertBefore(consumer, dom.documentElement().firstChild());
+    else
+        dom.documentElement().insertAfter(consumer, profiles.at(profiles.length() - 1));
+
+    auto job = new EncodeJob(QDir::toNativeSeparators(target),
+                             dom.toString(2),
+                             MLT.profile().frame_rate_num(),
+                             MLT.profile().frame_rate_den(),
+                             Settings.jobPriority());
+    job->setUseMultiConsumer(size.width() != MLT.profile().width()
+                             || size.height() != MLT.profile().height());
+    job->setTarget(target);
+    followJob(job);
+    JOBS.add(job);
+    const int index = JOBS.jobs().indexOf(job);
+    MAIN.showStatusMessage(AiTools::tr("AI: exporting %1").arg(QFileInfo(target).fileName()), 6);
+    return Mcp::ToolResult::success(
+        QJsonObject{{"job", jobJson(index, job)},
+                    {"file", QDir::toNativeSeparators(target)},
+                    {"profile", QString::fromLatin1(profile.id)},
+                    {"size", QStringLiteral("%1x%2").arg(size.width()).arg(size.height())},
+                    {"duration", timeJson(MAIN.multitrack()->get_length())},
+                    {"next", QStringLiteral("Call get_jobs until its status is done.")}});
+}
+
+// ---------------------------------------------------------------------------------------
+// EditPlan (docs/analisis-y-rutas-2026-12.md, Stage 4): a whole edit in one call.
+
+/// A media reference of a plan that is not in its "media" table: an id (m1...) or a path.
+QString planMediaPath(const QString &reference)
+{
+    const auto known = mediaPath(reference);
+    if (!known.isEmpty())
+        return known;
+    if (!reference.contains(QLatin1Char('/')) && !reference.contains(QLatin1Char('\\')))
+        return QString();
+    auto path = localPath(QDir::fromNativeSeparators(reference.trimmed()));
+    if (QFileInfo(path).isRelative()) {
+        // Relative to the saved project.
+        if (MAIN.fileName().isEmpty())
+            return QString();
+        path = QFileInfo(MAIN.fileName()).dir().absoluteFilePath(path);
+    }
+    return QDir::cleanPath(path);
+}
+
+/// Opens a file like the playlist does (image duration, chains...).
+std::unique_ptr<Mlt::Producer> openMedia(const QString &path, QString &error)
+{
+    const QFileInfo file(path);
+    if (!file.isFile()) {
+        error = fileNotFound(path);
+        return nullptr;
+    }
+    if (MLT.checkFile(file.absoluteFilePath())) {
+        error = QStringLiteral("Shotcut cannot open %1.").arg(path);
+        return nullptr;
+    }
+    Mlt::Producer raw(MLT.profile(), file.absoluteFilePath().toUtf8().constData());
+    if (!raw.is_valid()) {
+        error = QStringLiteral("Shotcut cannot open %1.").arg(path);
+        return nullptr;
+    }
+    std::unique_ptr<Mlt::Producer> producer(MLT.setupNewProducer(&raw));
+    if (!producer || !producer->is_valid()) {
+        error = QStringLiteral("Shotcut cannot open %1.").arg(path);
+        return nullptr;
+    }
+    producer->set(kShotcutSkipConvertProperty, 1);
+    return producer;
+}
+
+EditPlan::Context planContext()
+{
+    EditPlan::Context context;
+    context.fps = framesPerSecond();
+    context.width = MLT.profile().width();
+    context.height = MLT.profile().height();
+    for (int track = 0; track < trackCount(); ++track) {
+        context.trackCodes << trackCode(track);
+        const int end = multitrack()->index(track).data(MultitrackModel::DurationRole).toInt();
+        context.trackEnds << end;
+        int lastClip = 0;
+        for (int clip = clipCountOf(track) - 1; clip >= 0; --clip) {
+            const auto index = clipModelIndex(track, clip);
+            if (index.data(MultitrackModel::IsBlankRole).toBool())
+                continue;
+            if (!index.data(MultitrackModel::IsTransitionRole).toBool()
+                && QFileInfo(index.data(MultitrackModel::ResourceRole).toString()).isFile()
+                && index.data(MultitrackModel::StartRole).toInt()
+                           + index.data(MultitrackModel::DurationRole).toInt()
+                       == end
+                && index.data(MultitrackModel::FadeOutRole).toInt() == 0)
+                lastClip = index.data(MultitrackModel::DurationRole).toInt();
+            break;
+        }
+        context.trackLastClips << lastClip;
+        context.timelineHasClips = context.timelineHasClips || realClipCount(track) > 0;
+    }
+    context.resolveMedia = planMediaPath;
+    context.probe = [](const QString &path, EditPlan::MediaInfo &info, QString &error) {
+        auto producer = openMedia(path, error);
+        if (!producer)
+            return false;
+        info.still = MLT.isImageProducer(producer.get());
+        info.length = producer->get_length();
+        return info.length > 0;
+    };
+    context.hasFilter = [](const QString &id) { return filters()->metadata(id) != nullptr; };
+    for (const auto &profile : kExportProfiles)
+        context.exportProfiles << QString::fromLatin1(profile.id);
+    return context;
+}
+
+/// Puts one clip of a plan on the timeline. Returns its clip index, or -1 with error.
+int placePlanClip(int track, const EditPlan::Item &item, QString &error)
+{
+    auto producer = openMedia(item.path, error);
+    if (!producer)
+        return -1;
+    if (item.still && producer->get_length() <= item.out)
+        producer->set("length", item.out + 1);
+    producer->set_in_and_out(item.in, item.out);
+    // A crossfade moves the clip left over the previous one.
+    const int position = item.start + item.crossfade;
+    timeline()->overwrite(track, position, MLT.XML(producer.get()), false);
+    int clip = clipStartingAt(track, position);
+    if (clip < 0) {
+        error = QStringLiteral("%1: Shotcut could not place the clip.").arg(item.where);
+        return -1;
+    }
+    if (item.crossfade > 0) {
+        if (!multitrack()->addTransitionValid(track, track, clip, item.start, true)) {
+            error = QStringLiteral("%1: Shotcut cannot add the crossfade here.").arg(item.where);
+            return -1;
+        }
+        auto command
+            = new Timeline::AddTransitionCommand(*timeline(), track, clip, item.start, true);
+        MAIN.undoStack()->push(command);
+        clip = command->getTransitionIndex() + 1;
+    }
+    if (item.fadeIn > 0)
+        timeline()->fadeIn(track, clip, item.fadeIn);
+    if (item.fadeOut > 0)
+        timeline()->fadeOut(track, clip, item.fadeOut);
+    auto addFilter = [&](const QString &id, const QJsonObject &parameters) {
+        if (addClipFilter(track, clip, id, parameters, error) >= 0)
+            return true;
+        error = QStringLiteral("%1: %2").arg(item.where, error);
+        return false;
+    };
+    if (item.hasVolume && !addFilter(QStringLiteral("audioGain"), {{"level", item.volumeDb}}))
+        return -1;
+    if (item.hasLoudness
+        && !addFilter(QStringLiteral("dynamic_loudness"), {{"target_loudness", item.loudnessLufs}}))
+        return -1;
+    for (const auto &filter : item.filters) {
+        if (!addFilter(filter.id, filter.params))
+            return -1;
+    }
+    return clip;
+}
+
+/// Makes the tracks of the timeline match a plan: in replace mode it empties the timeline
+/// and leaves exactly the plan's tracks; in add mode it adds the new ones.
+bool preparePlanTracks(const EditPlan::Plan &plan, QString &error)
+{
+    const bool replace = plan.mode == QLatin1String("replace");
+    for (int track = 0; track < trackCount(); ++track) {
+        bool used = replace;
+        for (const auto &planTrack : plan.tracks)
+            used = used || (planTrack.existing && planTrack.code == trackCode(track));
+        if (used && timeline()->isTrackLocked(track)) {
+            error = QStringLiteral("Track %1 is locked: unlock it with set_track first.")
+                        .arg(trackCode(track));
+            return false;
+        }
+    }
+    int videos = 0, audios = 0;
+    for (const auto &planTrack : plan.tracks) {
+        if (planTrack.existing)
+            continue;
+        if (planTrack.type == QLatin1String("audio"))
+            ++audios;
+        else
+            ++videos;
+    }
+    if (replace) {
+        auto markers = timeline()->markersModel();
+        for (int i = markers->getMarkers().size() - 1; i >= 0; --i)
+            markers->remove(i);
+        for (int track = 0; track < trackCount(); ++track) {
+            for (int clip = clipCountOf(track) - 1; clip >= 0; --clip) {
+                if (!isBlank(track, clip))
+                    timeline()->remove(track, clip, true);
+            }
+        }
+        if (trackCount() == 0)
+            timeline()->addVideoTrack();
+        // A timeline keeps one video track even when the plan only has audio.
+        const int wantedVideos = qMax(1, videos);
+        while (videoTrackCount() < wantedVideos)
+            timeline()->addVideoTrack();
+        while (trackCount() - videoTrackCount() < audios)
+            timeline()->addAudioTrack();
+        while (videoTrackCount() > wantedVideos) {
+            timeline()->setCurrentTrack(0);
+            timeline()->removeTrack();
+        }
+        while (trackCount() - videoTrackCount() > audios) {
+            timeline()->setCurrentTrack(trackCount() - 1);
+            timeline()->removeTrack();
+        }
+    } else {
+        if (trackCount() == 0 && videos + audios > 0) {
+            timeline()->addVideoTrack();
+            // An empty timeline gets V1 (and maybe A1): the plan's first tracks use them.
+            videos = qMax(0, videos - videoTrackCount());
+            audios = qMax(0, audios - (trackCount() - videoTrackCount()));
+        }
+        for (int i = 0; i < videos; ++i)
+            timeline()->addVideoTrack();
+        for (int i = 0; i < audios; ++i)
+            timeline()->addAudioTrack();
+    }
+    for (const auto &planTrack : plan.tracks) {
+        int track = -1;
+        if (!resolveTrack(planTrack.code, track, error)) {
+            error = QStringLiteral("%1: %2").arg(planTrack.where, error);
+            return false;
+        }
+        const auto index = multitrack()->index(track);
+        auto name = planTrack.name;
+        if (name.isEmpty() && replace)
+            name = planTrack.code;
+        if (!name.isEmpty() && index.data(MultitrackModel::NameRole).toString() != name)
+            timeline()->setTrackName(track, name);
+        const bool muted = planTrack.hasMuted ? planTrack.muted : false;
+        if ((replace || planTrack.hasMuted)
+            && index.data(MultitrackModel::IsMuteRole).toBool() != muted)
+            timeline()->toggleTrackMute(track);
+        const bool hidden = planTrack.hasHidden ? planTrack.hidden : false;
+        if (planTrack.type != QLatin1String("audio") && (replace || planTrack.hasHidden)
+            && index.data(MultitrackModel::IsHiddenRole).toBool() != hidden)
+            timeline()->toggleTrackHidden(track);
+    }
+    return true;
+}
+
+bool applyPlan(const EditPlan::Plan &plan, QString &error)
+{
+    showProjectInPlayer();
+    if (!preparePlanTracks(plan, error))
+        return false;
+    for (const auto &planTrack : plan.tracks) {
+        int track = -1;
+        if (!resolveTrack(planTrack.code, track, error))
+            return false;
+        for (const auto &item : planTrack.items) {
+            if (item.isText) {
+                if (placeTitle(track,
+                               item.start,
+                               item.length,
+                               item.text,
+                               item.position,
+                               QColor(item.color),
+                               item.background,
+                               error)
+                    < 0) {
+                    error = QStringLiteral("%1: %2").arg(item.where, error);
+                    return false;
+                }
+            } else if (placePlanClip(track, item, error) < 0) {
+                return false;
+            }
+        }
+    }
+    auto markers = timeline()->markersModel();
+    for (const auto &planMarker : plan.markers) {
+        Markers::Marker marker;
+        marker.text = planMarker.text;
+        marker.start = planMarker.start;
+        marker.end = planMarker.end;
+        marker.color = planMarker.color.isEmpty() ? Settings.markerColor()
+                                                  : QColor(planMarker.color);
+        markers->append(marker);
+    }
+    if (timeline()->position() < 0 && multitrack()->tractor())
+        MAIN.openCut(new Mlt::Producer(*multitrack()->tractor()));
+    timeline()->setSelection();
+    return true;
+}
+
+/// A color of Text: Simple (#AARRGGBB) as the plan writes it (#RRGGBB when opaque).
+QString planColor(const QString &mltColor)
+{
+    const QColor color(mltColor);
+    if (!color.isValid())
+        return QStringLiteral("#FFFFFF");
+    return color.alpha() == 255 ? color.name(QColor::HexRgb).toUpper()
+                                : color.name(QColor::HexArgb).toUpper();
+}
+
+/// The current project as an EditPlan v1 (export_edit_plan).
+QJsonObject projectPlan(QStringList &warnings)
+{
+    const double fps = framesPerSecond();
+    auto seconds = [fps](int frames) { return round3(frames / fps); };
+    QJsonObject media;
+    QJsonArray tracks;
+    QList<int> order;
+    for (int track = videoTrackCount() - 1; track >= 0; --track)
+        order << track; // V1, V2...
+    for (int track = videoTrackCount(); track < trackCount(); ++track)
+        order << track; // A1, A2...
+    for (const int track : order) {
+        const auto trackIndex = multitrack()->index(track);
+        const bool audio = trackIndex.data(MultitrackModel::IsAudioRole).toBool();
+        const auto code = trackCode(track);
+        QJsonArray items;
+        int cursor = 0;    // where the next clip goes without start
+        int crossfade = 0; // of the transition just read
+        bool onlyTexts = true;
+        for (int clip = 0; clip < clipCountOf(track); ++clip) {
+            const auto index = clipModelIndex(track, clip);
+            if (index.data(MultitrackModel::IsBlankRole).toBool())
+                continue;
+            const int start = index.data(MultitrackModel::StartRole).toInt();
+            const int duration = index.data(MultitrackModel::DurationRole).toInt();
+            const auto where = QStringLiteral("%1 clip %2").arg(code).arg(clip);
+            if (index.data(MultitrackModel::IsTransitionRole).toBool()) {
+                // The clips on each side lost the frames of the crossfade.
+                if (items.isEmpty()) {
+                    warnings << QStringLiteral(
+                                    "%1: a transition without a clip before it is left out.")
+                                    .arg(where);
+                    continue;
+                }
+                auto previous = items.last().toObject();
+                previous["out"] = round3(previous.value("out").toDouble() + seconds(duration));
+                items.replace(items.size() - 1, previous);
+                crossfade = duration;
+                cursor = start + duration;
+                continue;
+            }
+            auto info = multitrack()->getClipInfo(track, clip);
+            if (!info || !info->producer)
+                continue;
+            const auto service = QString::fromUtf8(info->producer->parent().get("mlt_service"));
+            const auto resource = index.data(MultitrackModel::ResourceRole).toString();
+            QJsonObject item;
+            QJsonArray clipFilters;
+            QString text;
+            QJsonObject textItem;
+            for (int i = 0; i < info->producer->filter_count(); ++i) {
+                std::unique_ptr<Mlt::Filter> filter(info->producer->filter(i));
+                if (!filter || !filter->is_valid() || filter->get_int("_loader"))
+                    continue;
+                // Identified like the Filters panel does (not every filter has an id property).
+                auto meta = filters()->metadataForService(filter.get());
+                if (!meta || meta->isHidden())
+                    continue;
+                const auto id = meta->uniqueId();
+                if (id.startsWith(QLatin1String("fadeIn"))
+                    || id.startsWith(QLatin1String("fadeOut")))
+                    continue;
+                if (id == QLatin1String("dynamicText") && service == QLatin1String("color")
+                    && text.isEmpty()) {
+                    text = QString::fromUtf8(filter->get("argument"));
+                    QString position = QStringLiteral("center");
+                    const auto geometry = QString::fromUtf8(filter->get("geometry"));
+                    for (const auto &place : kTitlePlaces) {
+                        if (geometry == QLatin1String(place.geometry))
+                            position = QString::fromLatin1(place.position);
+                    }
+                    textItem = QJsonObject{{"text", text},
+                                           {"position", position},
+                                           {"color",
+                                            planColor(QString::fromUtf8(filter->get("fgcolour")))}};
+                    if (QColor(QString::fromUtf8(filter->get("bgcolour"))).alpha() > 0)
+                        textItem["background"] = true;
+                    continue;
+                }
+                if (id == QLatin1String("audioGain")) {
+                    item["volume_db"] = round3(filter->get_double("level"));
+                    continue;
+                }
+                if (id == QLatin1String("dynamic_loudness")) {
+                    item["loudness_lufs"] = round3(filter->get_double("target_loudness"));
+                    continue;
+                }
+                QJsonObject params;
+                for (int p = 0; p < filter->count(); ++p) {
+                    const auto name = QString::fromUtf8(filter->get_name(p));
+                    const char *value = filter->get(p);
+                    if (!name.isEmpty() && value && !isInternalProperty(name))
+                        params[name] = QString::fromUtf8(value);
+                }
+                clipFilters.append(QJsonObject{{"id", id}, {"params", params}});
+            }
+            if (!textItem.isEmpty()) {
+                textItem["start"] = seconds(start);
+                textItem["duration"] = seconds(duration);
+                items.append(textItem);
+                cursor = start + duration;
+                crossfade = 0;
+                continue;
+            }
+            if (resource.isEmpty() || !QFileInfo(resource).isFile()) {
+                warnings << QStringLiteral(
+                                "%1 (%2) is not a media file: EditPlan v1 leaves it out.")
+                                .arg(where, index.data(MultitrackModel::NameRole).toString());
+                crossfade = 0;
+                cursor = start + duration;
+                continue;
+            }
+            onlyTexts = false;
+            const auto key = mediaRef(resource);
+            media[key] = QJsonObject{{"path", QDir::toNativeSeparators(resource)}};
+            const int in = index.data(MultitrackModel::InPointRole).toInt() - crossfade;
+            const int out = index.data(MultitrackModel::OutPointRole).toInt();
+            item["media"] = key;
+            item["in"] = seconds(in);
+            item["out"] = seconds(out + 1);
+            if (crossfade > 0)
+                item["transition_in"] = QJsonObject{{"type", "crossfade"},
+                                                    {"duration", seconds(crossfade)}};
+            else if (start != cursor)
+                item["start"] = seconds(start);
+            const int fadeIn = index.data(MultitrackModel::FadeInRole).toInt();
+            if (fadeIn > 0)
+                item["fade_in"] = seconds(fadeIn);
+            const int fadeOut = index.data(MultitrackModel::FadeOutRole).toInt();
+            if (fadeOut > 0)
+                item["fade_out"] = seconds(fadeOut);
+            if (!clipFilters.isEmpty())
+                item["filters"] = clipFilters;
+            const double speed = index.data(MultitrackModel::SpeedRole).toDouble();
+            if (speed != 0.0 && speed != 1.0)
+                warnings << QStringLiteral("%1 plays at speed %2: EditPlan v1 does not keep speed.")
+                                .arg(where)
+                                .arg(speed);
+            items.append(item);
+            cursor = start + duration;
+            crossfade = 0;
+        }
+        QJsonObject json{{"type",
+                          audio ? "audio" : (onlyTexts && !items.isEmpty() ? "text" : "video")},
+                         {"items", items}};
+        const auto name = trackIndex.data(MultitrackModel::NameRole).toString();
+        if (!name.isEmpty() && name != code)
+            json["name"] = name;
+        if (trackIndex.data(MultitrackModel::IsMuteRole).toBool())
+            json["muted"] = true;
+        if (!audio && trackIndex.data(MultitrackModel::IsHiddenRole).toBool())
+            json["hidden"] = true;
+        tracks.append(json);
+    }
+    QJsonArray markers;
+    for (const auto &marker : timeline()->markersModel()->getMarkers()) {
+        QJsonObject json{{"time", seconds(marker.start)}};
+        if (marker.end != marker.start)
+            json["end"] = seconds(marker.end);
+        if (!marker.text.isEmpty())
+            json["text"] = marker.text;
+        json["color"] = marker.color.name().toUpper();
+        markers.append(json);
+    }
+    QJsonObject plan{{"version", EditPlan::kVersion},
+                     {"mode", "replace"},
+                     {"project",
+                      QJsonObject{{"width", MLT.profile().width()},
+                                  {"height", MLT.profile().height()},
+                                  {"fps", round3(fps)}}},
+                     {"media", media},
+                     {"tracks", tracks}};
+    if (!markers.isEmpty())
+        plan["markers"] = markers;
+    return plan;
+}
+
+/// The last part of every step of the AI. Shotcut keeps a new filter with a "new" mark for
+/// its Filters panel, which then gives it its default values; the mark goes away when the
+/// panel first shows the filter. Redo adds the filters again with the mark, and the panel
+/// would then put back the defaults over the values of the AI: redo takes the marks away.
+class ClearNewFilterMarksCommand : public QUndoCommand
+{
+public:
+    void redo() override
+    {
+        if (m_first) {
+            m_first = false;
+            return;
+        }
+        for (int track = 0; track < trackCount(); ++track) {
+            for (int clip = 0; clip < clipCountOf(track); ++clip) {
+                auto info = multitrack()->getClipInfo(track, clip);
+                if (!info)
+                    continue;
+                for (auto producer : {info->producer, info->cut}) {
+                    if (!producer || !producer->is_valid())
+                        continue;
+                    for (int i = 0; i < producer->filter_count(); ++i) {
+                        std::unique_ptr<Mlt::Filter> filter(producer->filter(i));
+                        if (filter && filter->get_int(kNewFilterProperty))
+                            filter->clear(kNewFilterProperty);
+                    }
+                }
+            }
+        }
+    }
+    void undo() override {}
+
+private:
+    bool m_first{true};
+};
+
 } // namespace
 
 AiTools::AiTools(QObject *parent)
@@ -1086,20 +1810,31 @@ Mcp::ToolResult AiTools::run(const std::function<Mcp::ToolResult()> &body)
     return result;
 }
 
-Mcp::ToolResult AiTools::edit(const QString &title, const std::function<Mcp::ToolResult()> &body)
+Mcp::ToolResult AiTools::edit(const QString &title,
+                              const std::function<Mcp::ToolResult()> &body,
+                              bool rollbackOnError)
 {
     return run([&]() {
         auto stack = MAIN.undoStack();
         const auto text = tr("AI: %1").arg(title);
         stack->beginMacro(text);
         auto result = body();
+        const auto open = stack->count() > 0 ? stack->command(stack->count() - 1) : nullptr;
+        if (open && open->text() == text && open->childCount() > 0
+            && !(rollbackOnError && result.isError))
+            stack->push(new ClearNewFilterMarksCommand);
         stack->endMacro();
         // Drop the step when nothing changed.
         const int index = stack->index();
         const QUndoCommand *step = nullptr;
         if (index > 0) {
             auto command = const_cast<QUndoCommand *>(stack->command(index - 1));
-            if (command && command->text() == text && command->childCount() == 0) {
+            if (command && command->text() == text
+                && (command->childCount() == 0 || (rollbackOnError && result.isError))) {
+                // QUndoStack drops an obsolete command without undoing it: undo the
+                // changes of a failed step first.
+                if (command->childCount() > 0)
+                    command->undo();
                 command->setObsolete(true);
                 stack->undo();
             } else if (command && command->text() == text) {
@@ -2154,35 +2889,19 @@ void AiTools::registerTools(Mcp::Server &server)
                 if (!meta)
                     return failure(QStringLiteral("Unknown filter id \"%1\": use list_filters.")
                                        .arg(arguments.value("filter_id").toString()));
-                if (!loadClipFilters(track, clip, error))
-                    return failure(error);
                 // The Filters panel shows the new filter and its interface sets the defaults.
-                MAIN.onFiltersDockTriggered(true);
-                auto model = filters()->attachedModel();
-                const int row = model->add(meta);
+                const int row = addClipFilter(track,
+                                              clip,
+                                              meta->uniqueId(),
+                                              arguments.value("parameters").toObject(),
+                                              error);
                 if (row < 0)
-                    return failure(QStringLiteral("Shotcut could not add %1 (some filters can "
-                                                  "only be added once).")
-                                       .arg(meta->name()));
-                filters()->setCurrentFilter(row);
-                QCoreApplication::processEvents();
-                QmlFilter *filter = filters()->currentFilter();
-                if (filter && filter->service().is_valid()) {
-                    if (!model->isSourceClip())
-                        filter->startUndoTracking();
-                    const auto parameters = arguments.value("parameters").toObject();
-                    if (!parameters.isEmpty()) {
-                        filter->startUndoParameterCommand(meta->name());
-                        const bool ok = setFilterParameters(filter, parameters, error);
-                        filter->endUndoCommand();
-                        if (!ok)
-                            return failure(error);
-                    }
-                }
-                return Mcp::ToolResult::success(QJsonObject{{"track", track},
-                                                            {"clip", clip},
-                                                            {"filter", filterJson(row)},
-                                                            {"filters", model->rowCount()}});
+                    return failure(error);
+                return Mcp::ToolResult::success(
+                    QJsonObject{{"track", track},
+                                {"clip", clip},
+                                {"filter", filterJson(row)},
+                                {"filters", filters()->attachedModel()->rowCount()}});
             });
         });
 
@@ -2207,13 +2926,14 @@ void AiTools::registerTools(Mcp::Server &server)
                 const auto parameters = arguments.value("parameters").toObject();
                 if (parameters.isEmpty())
                     return failure(QStringLiteral("Pass at least one parameter."));
-                filters()->setCurrentFilter(row);
+                selectFilter(row);
                 QmlFilter *filter = filters()->currentFilter();
                 if (!filter || !filter->service().is_valid())
                     return failure(QStringLiteral("Could not edit the filter."));
-                filter->startUndoParameterCommand(filters()->attachedModel()->name(row));
-                const bool ok = setFilterParameters(filter, parameters, error);
-                filter->endUndoCommand();
+                const bool ok = setFilterParameters(filter,
+                                                    filters()->attachedModel()->name(row),
+                                                    parameters,
+                                                    error);
                 if (!ok)
                     return failure(error);
                 return Mcp::ToolResult::success(
@@ -2299,91 +3019,14 @@ void AiTools::registerTools(Mcp::Server &server)
                                                   "youtube_4k or draft."));
                 if (!MAIN.isMultitrackValid() || !MAIN.multitrack())
                     return failure(QStringLiteral("The timeline is empty: add clips first."));
-                auto target = arguments.value("path").toString().trimmed();
-                target = target.isEmpty() ? defaultExportPath(*profile)
-                                          : localPath(QDir::fromNativeSeparators(target));
-                if (QFileInfo(target).isRelative())
-                    return failure(QStringLiteral("Give an absolute path for the video."));
-                if (!target.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive))
-                    target += QStringLiteral(".mp4");
-                if (QFileInfo::exists(target) && !arguments.value("overwrite").toBool())
-                    return failure(QStringLiteral("%1 already exists: pass overwrite true, or "
-                                                  "another path.")
-                                       .arg(QDir::toNativeSeparators(target)));
-                if (!QDir().mkpath(QFileInfo(target).absolutePath()))
-                    return failure(QStringLiteral("Cannot create the folder of %1.")
-                                       .arg(QDir::toNativeSeparators(target)));
-                if (JOBS.targetIsInProgress(target))
-                    return failure(QStringLiteral("An export to %1 is already running.")
-                                       .arg(QDir::toNativeSeparators(target)));
-
-                // The project as MLT XML, like the Export panel.
-                QTemporaryFile tmp(Util::writableTemporaryFile(target));
-                if (!tmp.open())
-                    return failure(QStringLiteral("Cannot create a temporary file."));
-                const auto xmlPath = tmp.fileName();
-                MLT.saveXML(xmlPath, MAIN.multitrack(), false, &tmp, false);
-                tmp.close();
-                QFile file(xmlPath);
-                if (!file.open(QIODevice::ReadOnly))
-                    return failure(QStringLiteral("Cannot read the project."));
-                QDomDocument dom;
-                dom.setContent(&file);
-                file.close();
-                if (dom.toString(0).contains(QDir::fromNativeSeparators(target)))
-                    return failure(QStringLiteral("The video cannot be written over a file of "
-                                                  "the project: use another path."));
-                const auto playlists = dom.elementsByTagName("playlist");
-                for (int i = 0; i < playlists.length(); ++i)
-                    playlists.item(i).toElement().setAttribute("autoclose", 1);
-
-                const auto size = exportSize(*profile);
-                auto consumer = dom.createElement("consumer");
-                consumer.setAttribute("mlt_service", "avformat");
-                consumer.setAttribute("target", target);
-                consumer.setAttribute("f", "mp4");
-                consumer.setAttribute("movflags", "+faststart");
-                consumer.setAttribute("vcodec", "libx264");
-                consumer.setAttribute("crf", profile->crf);
-                consumer.setAttribute("preset", profile->preset);
-                consumer.setAttribute("pix_fmt", "yuv420p");
-                consumer.setAttribute("width", size.width());
-                consumer.setAttribute("height", size.height());
-                consumer.setAttribute("frame_rate_num", MLT.profile().frame_rate_num());
-                consumer.setAttribute("frame_rate_den", MLT.profile().frame_rate_den());
-                consumer.setAttribute("progressive", 1);
-                consumer.setAttribute("acodec", "aac");
-                consumer.setAttribute("ab", profile->audioBitrate);
-                consumer.setAttribute("ar", 48000);
-                consumer.setAttribute("channels", qMax(1, Settings.playerAudioChannels()));
-                consumer.setAttribute("real_time", -1);
-                const auto profiles = dom.elementsByTagName("profile");
-                if (profiles.isEmpty())
-                    dom.documentElement().insertBefore(consumer, dom.documentElement().firstChild());
-                else
-                    dom.documentElement().insertAfter(consumer, profiles.at(profiles.length() - 1));
-
-                auto job = new EncodeJob(QDir::toNativeSeparators(target),
-                                         dom.toString(2),
-                                         MLT.profile().frame_rate_num(),
-                                         MLT.profile().frame_rate_den(),
-                                         Settings.jobPriority());
-                job->setUseMultiConsumer(size.width() != MLT.profile().width()
-                                         || size.height() != MLT.profile().height());
-                job->setTarget(target);
-                followJob(job);
-                JOBS.add(job);
-                const int index = JOBS.jobs().indexOf(job);
-                MAIN.showStatusMessage(tr("AI: exporting %1").arg(QFileInfo(target).fileName()), 6);
-                return Mcp::ToolResult::success(
-                    QJsonObject{{"job", jobJson(index, job)},
-                                {"file", QDir::toNativeSeparators(target)},
-                                {"profile", QString::fromLatin1(profile->id)},
-                                {"size",
-                                 QStringLiteral("%1x%2").arg(size.width()).arg(size.height())},
-                                {"duration", timeJson(MAIN.multitrack()->get_length())},
-                                {"next",
-                                 QStringLiteral("Call get_jobs until its status is done.")}});
+                QString target, error;
+                if (!checkExportTarget(*profile,
+                                       arguments.value("path").toString(),
+                                       arguments.value("overwrite").toBool(),
+                                       target,
+                                       error))
+                    return failure(error);
+                return startExport(*profile, target);
             });
         });
 
@@ -2499,39 +3142,15 @@ void AiTools::registerTools(Mcp::Server &server)
                     return failure(QStringLiteral("Shotcut could not add the Titles track."));
                 if (timeline()->isTrackLocked(track))
                     return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
-                // A transparent clip that carries the text.
-                Mlt::Producer clipProducer(MLT.profile(), "color:#00000000");
-                clipProducer.set("length", duration);
-                clipProducer.set_in_and_out(0, duration - 1);
-                clipProducer.set(kShotcutCaptionProperty, text.left(40).toUtf8().constData());
-                showProjectInPlayer();
-                timeline()->overwrite(track, start, MLT.XML(&clipProducer), false);
-                const int clip = clipStartingAt(track, start);
+                const int clip = placeTitle(track,
+                                            start,
+                                            duration,
+                                            text,
+                                            arguments.value("position").toString(),
+                                            color,
+                                            arguments.value("background").toBool(),
+                                            error);
                 if (clip < 0)
-                    return failure(QStringLiteral("Shotcut could not place the title."));
-                const auto position = arguments.value("position").toString(QStringLiteral("center"));
-                QString geometry = QStringLiteral("5%/30%:90%x40%"),
-                        valign = QStringLiteral("middle");
-                if (position == QLatin1String("top")) {
-                    geometry = QStringLiteral("5%/5%:90%x20%");
-                    valign = QStringLiteral("top");
-                } else if (position == QLatin1String("bottom")) {
-                    geometry = QStringLiteral("5%/76%:90%x16%");
-                    valign = QStringLiteral("bottom");
-                }
-                const bool background = arguments.value("background").toBool();
-                const QJsonObject parameters{{"argument", text},
-                                             {"geometry", geometry},
-                                             {"halign", "center"},
-                                             {"valign", valign},
-                                             {"fgcolour", color.name(QColor::HexArgb)},
-                                             {"olcolour", "#aa000000"},
-                                             {"outline", 3},
-                                             {"bgcolour", background ? "#99000000" : "#00000000"},
-                                             {"pad", background ? 12 : 0},
-                                             {"size", MLT.profile().height()},
-                                             {"shotcut:usePointSize", 0}};
-                if (addClipFilter(track, clip, QStringLiteral("dynamicText"), parameters, error) < 0)
                     return failure(error);
                 return Mcp::ToolResult::success(QJsonObject{{"track", track},
                                                             {"track_created", created},
@@ -2559,13 +3178,14 @@ void AiTools::registerTools(Mcp::Server &server)
                 const QJsonObject parameters{{"level", gain}};
                 int row = clipFilterRow(track, clip, QStringLiteral("audioGain"));
                 if (row >= 0) {
-                    filters()->setCurrentFilter(row);
+                    selectFilter(row);
                     QmlFilter *filter = filters()->currentFilter();
                     if (!filter || !filter->service().is_valid())
                         return failure(QStringLiteral("Could not edit the volume."));
-                    filter->startUndoParameterCommand(filters()->attachedModel()->name(row));
-                    const bool ok = setFilterParameters(filter, parameters, error);
-                    filter->endUndoCommand();
+                    const bool ok = setFilterParameters(filter,
+                                                        filters()->attachedModel()->name(row),
+                                                        parameters,
+                                                        error);
                     if (!ok)
                         return failure(error);
                 } else {
@@ -2598,13 +3218,14 @@ void AiTools::registerTools(Mcp::Server &server)
                 const QJsonObject parameters{{"target_loudness", target}};
                 int row = clipFilterRow(track, clip, QStringLiteral("dynamic_loudness"));
                 if (row >= 0) {
-                    filters()->setCurrentFilter(row);
+                    selectFilter(row);
                     QmlFilter *filter = filters()->currentFilter();
                     if (!filter || !filter->service().is_valid())
                         return failure(QStringLiteral("Could not edit the normalization."));
-                    filter->startUndoParameterCommand(filters()->attachedModel()->name(row));
-                    const bool ok = setFilterParameters(filter, parameters, error);
-                    filter->endUndoCommand();
+                    const bool ok = setFilterParameters(filter,
+                                                        filters()->attachedModel()->name(row),
+                                                        parameters,
+                                                        error);
                     if (!ok)
                         return failure(error);
                 } else {
@@ -2689,6 +3310,120 @@ void AiTools::registerTools(Mcp::Server &server)
                 return Mcp::ToolResult::success(QJsonObject{{"markers", list}});
             });
         });
+
+    // --- EditPlan ----------------------------------------------------------------------
+
+    {
+        auto inputSchema = QJsonObject{
+            {"type", "object"},
+            {"properties",
+             QJsonObject{{"plan", EditPlan::inputSchema()},
+                         {"dry_run",
+                          QJsonObject{{"type", "boolean"},
+                                      {"description",
+                                       "Only check the plan and say what it would do (default "
+                                       "false)."}}}}},
+            {"required", QJsonArray{"plan"}},
+            {"additionalProperties", false}};
+        schemas << QJsonDocument(inputSchema).toJson(QJsonDocument::Compact);
+    }
+    add("apply_edit_plan",
+        "Apply edit plan",
+        "Builds a whole edit from an EditPlan v1 (clips with in/out, crossfades, fades, "
+        "volume, filters, texts, markers and an optional export) in one call and one undo "
+        "step. The plan is checked first: when something is wrong nothing changes and the "
+        "errors say where (\"tracks[0].items[2].out\") and how to fix it. dry_run only checks "
+        "it. export_edit_plan gives the current project as a plan to change and apply again "
+        "with mode replace.",
+        schemas.last().constData(),
+        editing(false, true),
+        [this](const QJsonObject &arguments) {
+            const auto planJson = arguments.value("plan").toObject();
+            const bool dryRun = arguments.value("dry_run").toBool();
+            auto check = [&](EditPlan::Plan &plan, Mcp::ToolResult &result) {
+                QStringList errors;
+                if (!EditPlan::parse(planJson, planContext(), plan, errors)) {
+                    result = failure(QStringLiteral("The plan was not applied; fix these "
+                                                    "problems and try again:\n- %1")
+                                         .arg(errors.join(QStringLiteral("\n- "))));
+                    return false;
+                }
+                return true;
+            };
+            if (dryRun) {
+                return run([&]() {
+                    EditPlan::Plan plan;
+                    Mcp::ToolResult result;
+                    if (!check(plan, result))
+                        return result;
+                    auto summary = EditPlan::summary(plan, framesPerSecond());
+                    summary["valid"] = true;
+                    summary["next"] = QStringLiteral(
+                        "Nothing changed. Call apply_edit_plan without dry_run to apply it.");
+                    return Mcp::ToolResult::success(summary);
+                });
+            }
+            QString exportTarget;
+            const ExportProfile *profile = nullptr;
+            auto result = edit(
+                tr("Apply edit plan"),
+                [&]() {
+                    EditPlan::Plan plan;
+                    Mcp::ToolResult result;
+                    if (!check(plan, result))
+                        return result;
+                    QString error;
+                    if (plan.hasExport) {
+                        profile = exportProfile(plan.exportProfile);
+                        if (!profile
+                            || !checkExportTarget(*profile,
+                                                  plan.exportPath,
+                                                  plan.exportOverwrite,
+                                                  exportTarget,
+                                                  error))
+                            return failure(
+                                QStringLiteral("The plan was not applied: export: %1").arg(error));
+                    }
+                    if (!applyPlan(plan, error))
+                        return failure(
+                            QStringLiteral("The plan was not applied (nothing changed): %1")
+                                .arg(error));
+                    auto summary = EditPlan::summary(plan, framesPerSecond());
+                    summary["timeline"] = timelineJson(false);
+                    summary["undo"] = QStringLiteral(
+                        "One undo (the undo tool or Ctrl+Z) reverts the whole plan.");
+                    return Mcp::ToolResult::success(summary);
+                },
+                true);
+            if (result.isError || !profile)
+                return result;
+            // The export is not part of the undo step.
+            auto exported = run([&]() { return startExport(*profile, exportTarget); });
+            if (exported.isError) {
+                result.data["export_error"] = exported.text;
+            } else {
+                result.data["export"] = exported.data;
+                result.data["next"] = QStringLiteral("Call get_jobs until the export is done.");
+            }
+            return result;
+        });
+
+    add("export_edit_plan",
+        "Export edit plan",
+        "The current project as an EditPlan v1: clips with in/out, crossfades, fades, volume, "
+        "filters, texts and markers. Change it and give it to apply_edit_plan (mode replace) "
+        "to rebuild the edit in one undo step.",
+        R"json({"type": "object", "properties": {}, "additionalProperties": false})json",
+        readOnly(),
+        [this](const QJsonObject &) {
+            return run([]() {
+                QStringList warnings;
+                QJsonObject result{{"plan", projectPlan(warnings)}};
+                if (!warnings.isEmpty())
+                    result["warnings"] = QJsonArray::fromStringList(warnings);
+                return Mcp::ToolResult::success(result);
+            });
+        });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2711,7 +3446,11 @@ QString AiTools::instructions()
         "to look at the video after a change, and list_actions with run_action for anything "
         "else that Shotcut can do. To finish a video: add_transition, add_title, set_volume, "
         "normalize_audio and add_marker; export_video renders it (draft for a quick look, "
-        "youtube_1080p when it is done) and get_jobs follows the export.\n\n"
+        "youtube_1080p when it is done) and get_jobs follows the export. To build or rebuild "
+        "a whole edit, prefer one EditPlan: apply_edit_plan (with dry_run first to check it) "
+        "places clips, crossfades, fades, volume, filters, texts, markers and the export in "
+        "one call and one undo step, and export_edit_plan gives the current edit as a plan "
+        "to change and apply again.\n\n"
         "The user may never have edited a video. Answer in the user's language, in plain "
         "words, and explain any editing term that you use. Look at the material before "
         "editing (with the shotcut-analysis server when it is connected). Before a big "

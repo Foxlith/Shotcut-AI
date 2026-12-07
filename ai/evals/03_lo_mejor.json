@@ -1,0 +1,31 @@
+{
+  "id": "lo_mejor",
+  "title": "Quedarse con tres momentos de un vídeo largo",
+  "request": "Del vídeo largo long.mp4 (20 s) quédate solo con los segundos 2 a 5, 9 a 12 y 15 a 18, uno detrás de otro.",
+  "plan": {
+    "version": 1, "mode": "replace",
+    "media": {"l": {"path": "${media}/long.mp4"}},
+    "tracks": [
+      {"type": "video", "items": [
+        {"media": "l", "in": 2, "out": 5}, {"media": "l", "in": 9, "out": 12},
+        {"media": "l", "in": 15, "out": 18}]}]
+  },
+  "clip_by_clip": [
+    {"tool": "append_clip", "arguments": {"path": "${media}/long.mp4"}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 18}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 15}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 12}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 9}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 5}},
+    {"tool": "split_clip", "arguments": {"track": "V1", "clip": 0, "position": 2}},
+    {"tool": "remove_clip", "arguments": {"track": "V1", "clip": 6}},
+    {"tool": "remove_clip", "arguments": {"track": "V1", "clip": 4}},
+    {"tool": "remove_clip", "arguments": {"track": "V1", "clip": 2}},
+    {"tool": "remove_clip", "arguments": {"track": "V1", "clip": 0}}
+  ],
+  "checks": [
+    {"type": "duration", "min": 8.9, "max": 9.1},
+    {"type": "clips", "count": 3},
+    {"type": "segments", "ranges": [[2, 5], [9, 12], [15, 18]], "tolerance": 0.05}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "musica_de_fondo",
+  "title": "Música de fondo más baja que el vídeo",
+  "request": "Pon clip_a y después clip_b, y de fondo music.mp3 12 dB más baja durante todo el vídeo, con un fundido de salida de 2 segundos al final.",
+  "plan": {
+    "version": 1, "mode": "replace",
+    "media": {"a": {"path": "${media}/clip_a.mp4"}, "b": {"path": "${media}/clip_b.mp4"},
+              "m": {"path": "${media}/music.mp3"}},
+    "tracks": [
+      {"type": "video", "items": [{"media": "a"}, {"media": "b"}]},
+      {"type": "audio", "name": "Música", "items": [{"media": "m", "out": 14, "volume_db": -12, "fade_out": 2}]}]
+  },
+  "clip_by_clip": [
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_a.mp4"}},
+    {"tool": "append_clip", "arguments": {"path": "${media}/clip_b.mp4", "track": "V1"}},
+    {"tool": "add_track", "arguments": {"type": "audio"}},
+    {"tool": "append_clip", "arguments": {"path": "${media}/music.mp3", "track": "@last_audio"}},
+    {"tool": "trim_clip", "arguments": {"track": "@last_audio", "clip": 0, "trim_end": 6}},
+    {"tool": "set_volume", "arguments": {"track": "@last_audio", "clip": 0, "gain_db": -12}},
+    {"tool": "set_fade", "arguments": {"track": "@last_audio", "clip": 0, "fade_out": 2}}
+  ],
+  "checks": [
+    {"type": "duration", "min": 13.9, "max": 14.1},
+    {"type": "clips", "count": 2},
+    {"type": "music", "volume_db_max": -11.9, "fade_out_min": 1.95, "ends_near": 14, "tolerance": 0.2}
+  ]
+}

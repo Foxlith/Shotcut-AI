@@ -583,6 +583,26 @@
   - **Pendiente para la Etapa 6:** justo después de `seek`, `get_frame` puede devolver el fotograma anterior (ya pasaba antes).
   - `--fast`: **868/868 (exit 0)**. clang-format-14 limpio.
 
+- **Arreglo de Windows tras la Etapa 2 (`src/CMakeLists.txt`, `packaging/windows/shotcut.rc.in`, `tests/test_stage2_update_button_verification.py`):** [COMPLETADO]
+  - El número de *build* hacía la versión `26.12.6.28` y el `.rc` añadía `,0`: `windres` rechazaba cinco números y el build de Windows fallaba en 354de5d. Ahora `PRODUCT_VERSION` son siempre cuatro números (mayor, menor, parche y *build*, 0 si no hay).
+
+- **Etapa 4 del análisis / Entrega 3 del roadmap: EditPlan v1 (`src/ai/editplan.h/.cpp` (nuevos), `src/ai/aitools.cpp/.h`, `tests/test_edit_plan.cpp` (nuevo), `tests/test_stage4_edit_plan_verification.py` (nuevo), `ai/evals/*.json` (5, nuevos), `scripts/run_edit_plan_evals.py` (nuevo), `tests/live_mcp_smoke.py`, `.github/workflows/check-linux-build.yml`, tests de fases 8 y 9 y de la Etapa 3, `docs/ai-mcp.md`, `docs/analisis-y-rutas-2026-12.md`, `docs/ROADMAP_SHOTCUT_AI.md`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **Formato y validador (4.1):** `EditPlan::parse()` (solo Qt Core) revisa el plan entero y calcula dónde va cada cosa en fotogramas:
+    - pistas `video`, `audio` y `text`, en modo `replace` (V1, V2…, A1… en el orden del plan) o `add` (continúa pistas existentes con `"track": "V1"`; un fundido cruzado puede empezar sobre su último clip);
+    - clips con `media` (clave de la tabla `media`, id `m1` o ruta), `in`/`out`/`duration`, `start`, `transition_in` (`crossfade`/`cut`), `fade_in`/`fade_out`, `volume_db`, `loudness_lufs` y `filters`;
+    - textos con `start`, `end`/`duration`, `position`, `color` y `background`; marcadores; `export` opcional; `project` solo avisa si no coincide.
+    - Los errores dicen el sitio y cómo arreglarlo, todos a la vez (hasta 20): «tracks[0].items[0].out: the clip would end at 9 s but a.mp4 is 6 s long: use out 6 or less». Lo que el borrador del roadmap tenía y v1 no (subtítulos, velocidad, *ducking*, estilos) se rechaza con un mensaje claro.
+    - El esquema que ve el servidor MCP deja los valores permitidos en la descripción (`inputSchema()`), para que no rechace el plan por el primer fallo y la IA reciba la lista completa.
+  - **`apply_edit_plan` (4.2) y `dry_run` (4.4):** revisa, y aplica con el mismo código de la interfaz (`overwrite`, `AddTransitionCommand`, `fadeIn/Out`, `addClipFilter`, `placeTitle`, `MarkersModel`) dentro de **un solo paso** «IA: Aplicar plan de edición». En `replace` vacía la línea de tiempo y deja exactamente las pistas del plan. Si algo falla a mitad, `edit(…, rollbackOnError)` deshace el paso (Qt borra un comando obsoleto *sin* deshacerlo, así que primero se llama a `undo()`). `dry_run` responde qué haría sin tocar nada. La exportación del plan arranca después del paso.
+  - **`export_edit_plan` (4.3):** lee el proyecto como plan (fundidos cruzados devueltos a `in`/`out`, títulos, volumen, normalización, filtros por `metadataForService`, marcadores). Ida y vuelta comprobada: exportar → aplicar → exportar da el mismo plan.
+  - **Arreglos de fallos que ya existían (afectaban a `add_filter`, `set_filter_param`, `add_title`, `set_volume`…):**
+    - tras un fundido, la fila que devuelve `AttachedFiltersModel::add` estaba desfasada y los valores iban al filtro de fundido: `addClipFilter` busca el filtro realmente nuevo y `add_filter` lo usa;
+    - *rehacer* volvía a los valores por defecto: dentro del paso de la IA, `QmlFilter::updateUndoCommand` no encuentra su comando (mira el último del nivel superior, que es el paso), así que `setFilterParameters` lo actualiza; además `Filter::AddCommand` rehace el filtro con la marca de «nuevo» y el panel le ponía los valores por defecto: `ClearNewFilterMarksCommand`, al final de cada paso, quita esa marca al rehacer;
+    - `selectFilter()` y `loadClipFilters()` recargan el filtro y el clip tras deshacer/rehacer.
+  - **Evals (4.5):** 5 encargos en `ai/evals/` (unir con fundido y título, música de fondo, quedarse con tres tramos, títulos y marcador, borrador exportado), cada uno con plan de referencia, versión clip a clip y comprobaciones. `scripts/run_edit_plan_evals.py` los ejecuta en la app abierta y deshace lo hecho; `--grade plan.json --task id` revisa un plan escrito por una IA. Resultado: **plan 5/5 con 5 llamadas y 5 pasos de deshacer; clip a clip 5/5 con 30 llamadas y 29 pasos**. El CI de Linux los ejecuta tras la prueba de humo (instala `melt` y lo enlaza como `melt-7`).
+  - **Verificación en la app real (chroot, Xvfb):** plan de 3 pistas con fundido cruzado, fundidos, brillo, dos títulos, música a −8 dB y 2 marcadores; modo `add` con fundido sobre el clip existente, música, título y exportación borrador (H.264 640×360, 11 s, `ffprobe`); plan erróneo con 8 errores a la vez; fallo a mitad que no deja nada; deshacer/rehacer que conserva los valores. `live_mcp_smoke.py` añade estas comprobaciones (43 herramientas).
+  - `ctest` 11/11 (incluye `test_edit_plan`, 12 casos). `--fast`: **879/879 (exit 0)**. clang-format-14 limpio.
+
 ---
 
 ## 🚀 Próxima Etapa: Hoja de ruta del editor de vídeo por IA
@@ -595,7 +615,7 @@
     - títulos (clip transparente + filtro de texto);
     - volumen y normalización;
     - marcadores (comandos de `markercommands.h`).
-  - **Entrega 3:** EditPlan v1, con `apply_edit_plan` en C++ como un solo paso de deshacer.
+  - **Entrega 3:** ✅ EditPlan v1, con `apply_edit_plan` en C++ como un solo paso de deshacer (Etapa 4).
   - **Entrega 4:** revisión, subtítulos, velocidad, reencuadre 9:16, color y *ducking*.
   - **Entrega 5:** Skill, estilos y plugin de Claude Code.
   - **Entrega 6:** evaluación.
@@ -609,7 +629,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 868 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 879 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

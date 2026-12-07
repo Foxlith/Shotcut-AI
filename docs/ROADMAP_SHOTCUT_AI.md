@@ -201,24 +201,24 @@ usa.
 | **Entrega UX** | Para quien no sabe editar (pedida por Fox el 27/11/2026): panel *Asistente IA*, *Conectar con Claude* en un clic, recetas MCP, instrucciones para principiantes, Python incluido, `Shotcut AI.exe` con icono e instalador con acceso directo. Guía: [guia-principiante.md](guia-principiante.md) | ✅ Hecha (Fase 10 de `plan.md`) |
 | **Mantenimiento** (propuesta del 06/12/2026) | Arreglos rápidos (Exportar siempre visible), sincronizar con el Shotcut oficial, una release por cada fusión y botón «Actualizar». Ver [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md) | Pendiente de decisión de Fox |
 | Entrega 2 | 3.1 exportar (YouTube 1080p/4K y borrador), 3.2 transiciones, 3.3 títulos, 3.5 volumen y normalización, 3.9 marcadores | ✅ Hecha (Etapa 3 de [analisis-y-rutas-2026-12.md](analisis-y-rutas-2026-12.md)): `export_video`, `get_jobs`, `add_transition`, `add_title`, `set_volume`, `normalize_audio`, `add_marker`, `list_markers`. Falta el *ducking* (Entrega 4) |
-| Entrega 3 | Fase 2: EditPlan v1, validador, `apply_edit_plan` (un *undo*), `export_edit_plan`, `dry_run` | Pendiente |
+| Entrega 3 | Fase 2: EditPlan v1, validador, `apply_edit_plan` (un *undo*), `export_edit_plan`, `dry_run` | Hecha (Etapa 4, dic. 2026) |
 | Entrega 4 | Fase 4 + 3.4 subtítulos, 3.6 velocidad, 3.7 reencuadre (9:16), 3.8 color, *ducking* | Pendiente |
 | Entrega 5 | Fase 5: brief, Skill `editor-video`, estilos, plugin de Claude Code; voz local (Piper) | Pendiente |
 | Entrega 6 | Fase 6: encargos de prueba, *runner* y rúbrica | Pendiente |
 
 ### Fase 2 — Plan de edición (formato declarativo)
 
-- [ ] **2.1** Definir el esquema **EditPlan v1** en JSON Schema (ver [sección 5](#5-borrador-del-formato-editplan-v1)).
-- [ ] **2.2** Validador: comprueba que las rutas existen, que las entradas y salidas caben en la
+- [x] **2.1** Definir el esquema **EditPlan v1** en JSON Schema (ver [sección 5](#5-borrador-del-formato-editplan-v1)).
+- [x] **2.2** Validador: comprueba que las rutas existen, que las entradas y salidas caben en la
       duración y que las pistas son coherentes. Devuelve errores claros que la IA pueda corregir.
-- [ ] **2.3** Decidir dónde se aplica el plan: dentro de Shotcut (C++, nueva herramienta
+- [x] **2.3** Decidir dónde se aplica el plan: dentro de Shotcut (C++, nueva herramienta
       `apply_edit_plan`) o en Python (plan → `.mlt` → `open_project`). Documentar la decisión y el
       porqué.
-- [ ] **2.4** Implementar `apply_edit_plan(plan)` como **un solo paso deshacible**.
+- [x] **2.4** Implementar `apply_edit_plan(plan)` como **un solo paso deshacible**.
   - *Acepta si:* un plan con 3 pistas, 10 clips, 2 textos y música se aplica, se ve bien en la línea
     de tiempo y un solo `undo` lo revierte.
-- [ ] **2.5** `export_edit_plan()`: lee el proyecto actual y lo convierte en EditPlan (ida y vuelta).
-- [ ] **2.6** Modo **simulación** (`dry_run: true`): muestra qué haría sin tocar el proyecto.
+- [x] **2.5** `export_edit_plan()`: lee el proyecto actual y lo convierte en EditPlan (ida y vuelta).
+- [x] **2.6** Modo **simulación** (`dry_run: true`): muestra qué haría sin tocar el proyecto.
 
 ### Fase 3 — Herramientas de acabado profesional
 
