@@ -731,6 +731,12 @@
     - se instala en `share/shotcut/mcp`, va en las configuraciones de los 4 clientes (`Mcp::generatorsPath`) y *Conectar con Claude* lo añade;
     - `tests/live_generate_smoke.py`: en el CI de Windows con la voz real (`--require-voice`) y en Linux con `tests/media/fake_tts.py`;
     - el chat de la app aún no lo arranca (solo el análisis).
+  - **6.4, herramienta:** `run_ai_evals.py --provider openai` (`--base-url` y `--api-key-env`).
+    - Usa *chat completions* con `tools`, sin SDK.
+    - No ejecuta nada si el turno se corta (`length` o `content_filter`).
+    - Si los argumentos no son JSON, responde `INVALID_JSON` como resultado de la herramienta.
+    - Las imágenes se describen con palabras.
+    - Con una API simulada: 16/16. Con el Claude simulado sigue en 16/16.
   - **Pruebas:**
     - `test_framing.cpp`, 5 casos;
     - `test_stage8_follow_match_verification.py`, 6 casos, con `match_script` real sobre transcripciones en caché;
@@ -740,7 +746,7 @@
     - generadores en el chat de la app;
     - 6.4 con otras IAs;
     - `run_ai_evals.py` con una clave real (Fox).
-  - `ctest` 13/13. `--fast`: **919/919 (exit 0)**. clang-format-14 limpio.
+  - `ctest` 13/13. `--fast`: **920/920 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -768,7 +774,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 919 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 920 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

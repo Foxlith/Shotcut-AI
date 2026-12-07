@@ -221,6 +221,7 @@ Más opciones:
 - `--save-dir` guarda el plan y una hoja de contactos de cada uno;
 - `--grade plan.json --task id` puntúa un plan escrito por cualquier IA;
 - `scripts/run_ai_evals.py` hace que **Claude** ejecute los encargos solo, con la Skill y las herramientas MCP (`--without-plan` le quita `apply_edit_plan`, para comparar).
+- Con `--provider openai --model … [--base-url …] [--api-key-env …]` hace lo mismo con **otra IA**: OpenAI, Gemini (su API compatible), OpenRouter o un `llama.cpp` local. Así se comprueba que Shotcut AI no depende de un solo modelo (6.4).
 
 Rúbrica: [ai/evals/RUBRICA.md](../ai/evals/RUBRICA.md).
 

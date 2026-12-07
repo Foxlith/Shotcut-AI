@@ -18,6 +18,8 @@ docs/ROADMAP_SHOTCUT_AI.md.
 - G1: shotcut-generate (roadmap 5.5), a separate MCP server: voice-overs with the voices of
       the computer and royalty-free background music, installed and configured next to
       shotcut-analysis, checked on Windows with its own voices
+- O1: run_ai_evals.py --provider openai runs the tasks with any API compatible with OpenAI
+      (roadmap 6.4: the system must not depend on one model)
 - M1: match_script in shotcut-analysis: takes per scene from transcripts, names and the
       descriptions given, each best take used once, with the reason
 """
@@ -184,6 +186,21 @@ class TestG1Generators(unittest.TestCase):
         linux = read(PROJECT_ROOT / ".github" / "workflows" / "check-linux-build.yml")
         self.assertIn("tests/live_generate_smoke.py", linux)
         self.assertIn("- [x] **5.5**", read(PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"))
+
+
+class TestO1OtherAIs(unittest.TestCase):
+    def test_openai_compatible_runner(self):
+        source = read(PROJECT_ROOT / "scripts" / "run_ai_evals.py")
+        self.assertIn('choices=["anthropic", "openai"]', source)
+        self.assertIn('"/chat/completions"', source)
+        self.assertIn('{"role": "tool", "tool_call_id": call["id"], "content": text}', source)
+        self.assertIn("INVALID_JSON", source)
+        self.assertIn('("length", "content_filter")', source)
+        # Claude stays the default and the SDK is only needed for it.
+        self.assertIn('default="anthropic"', source)
+        self.assertIn("anthropic.Anthropic() if options.provider == \"anthropic\" else None",
+                      source)
+        self.assertIn("--provider openai", read(PROJECT_ROOT / "docs" / "ai-mcp.md"))
 
 
 class TestM1MatchScript(unittest.TestCase):

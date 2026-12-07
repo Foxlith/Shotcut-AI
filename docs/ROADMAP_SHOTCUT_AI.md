@@ -287,7 +287,7 @@ usa.
 - [x] **6.2** Script que ejecuta los encargos y guarda los resultados (plan, render y tiempo).
 - [x] **6.3** Rúbrica de puntuación: cumple la duración, respeta el guion, cortes limpios, audio
       correcto, subtítulos sincronizados y estética del estilo.
-- [ ] **6.4** (Herramienta lista: `--grade` puntúa el plan de cualquier IA y `run_ai_evals.py` ejecuta los encargos con Claude; falta probarlo con otras IAs.) Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
+- [ ] **6.4** (Herramienta lista: `--grade` puntúa el plan de cualquier IA, y `run_ai_evals.py` ejecuta los encargos con Claude y, con `--provider openai`, con cualquier API compatible con OpenAI (OpenAI, Gemini, OpenRouter, `llama.cpp`). Con una API simulada, 16/16. Falta ejecutarlo con claves reales, que tiene Fox.) Probar con otras IAs compatibles con MCP para confirmar que el sistema no depende de un
       solo modelo.
 
 ---
