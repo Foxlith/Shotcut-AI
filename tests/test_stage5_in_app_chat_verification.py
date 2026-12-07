@@ -94,7 +94,7 @@ class TestT1Tools(unittest.TestCase):
         self.assertIn("m_aiAssistantDock->watchTools(m_coproducerDock->editTools());",
                       read(SRC / "mainwindow.cpp"))
         core = re.search(r"const QStringList kCoreEditTools\{(.*?)\};", self.dock, re.S).group(1)
-        self.assertEqual(len(re.findall(r'"[a-z_]+"', core)), 15)
+        self.assertEqual(len(re.findall(r'"[a-z_]+"', core)), 17)
 
     def test_analysis_tools(self):
         self.assertIn("m_analysis->start(AIAgentServer::pythonPath(), {script});", flat(self.dock))

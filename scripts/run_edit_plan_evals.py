@@ -9,7 +9,7 @@ in ai/evals/*.json is a request in plain words with:
 - "clip_by_clip" (optional): the same job with the clip tools, one call per change, as an
   AI did it before EditPlan;
 - "checks": what the finished timeline must have (duration, clips, crossfades, texts and
-  their style, music, segments, markers, fades, filters, loudness, export, or the answer of
+  their style, music, segments, markers, fades, filters, speed, loudness, export, or the answer of
   a read-only tool such as review_timeline). ai/evals/RUBRICA.md says how they score.
 
 The runner does each task both ways on a running Shotcut AI, checks the result, counts the
@@ -118,7 +118,8 @@ def placed_items(track):
             start = item["start"]
             end = item.get("end", start + item.get("duration", 3))
         else:
-            length = item.get("out", 0) - item.get("in", 0)
+            # in and out are times of the file: at another speed the clip lasts more or less.
+            length = (item.get("out", 0) - item.get("in", 0)) / item.get("speed", 1)
             crossfade = item.get("transition_in", {}).get("duration", 0) \
                 if item.get("transition_in", {}).get("type") == "crossfade" else 0
             start = cursor - crossfade if crossfade else item.get("start", cursor)
@@ -201,6 +202,12 @@ def check(task_check, plan, timeline, client):
         if not any(f["id"] == task_check["contains"] for item in clips
                    for f in item.get("filters", [])):
             return "no %s filter" % task_check["contains"]
+    elif kind == "speed":
+        index = task_check.get("clip", 0)
+        speed = video_items[index].get("speed", 1) if index < len(video_items) else None
+        if speed is None or not task_check["min"] <= speed <= task_check["max"]:
+            return "clip %d plays at speed %s, not %s-%s" % (index, speed, task_check["min"],
+                                                             task_check["max"])
     elif kind == "loudness":
         values = [item.get("loudness_lufs") for track in tracks for item in track["items"]
                   if "media" in item]

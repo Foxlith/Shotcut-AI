@@ -193,9 +193,11 @@ void parseClip(Checker &check,
                      "fade_out",
                      "volume_db",
                      "loudness_lufs",
-                     "filters"},
+                     "filters",
+                     "grade",
+                     "speed",
+                     "keep_pitch"},
                     {{"duck_under", "not in EditPlan v1: lower the music with volume_db instead."},
-                     {"speed", "speed changes are not in EditPlan v1."},
                      {"end",
                       "clips take in and out (seconds of the file) or duration; start places "
                       "them on the timeline."}});
@@ -259,6 +261,19 @@ void parseClip(Checker &check,
     item.in = in;
     item.out = end - 1;
     item.length = end - in;
+    if (json.contains("speed")) {
+        if (!check.number(json, "speed", where, kMinSpeed, kMaxSpeed, item.speed))
+            return;
+        if (info.still && !qFuzzyCompare(item.speed, 1.0)) {
+            check.fail(where + ".speed",
+                       "a still image has no speed: give it the duration it should last.");
+            return;
+        }
+        // in and out stay times of the file; on the timeline the clip lasts less or more.
+        item.length = qMax(1, int(std::lround((end - in) / item.speed)));
+    }
+    if (json.contains("keep_pitch"))
+        check.boolean(json, "keep_pitch", where, item.keepPitch);
 
     if (json.contains("transition_in")) {
         const auto transition = json.value("transition_in").toObject();
@@ -328,6 +343,20 @@ void parseClip(Checker &check,
     if (json.contains("loudness_lufs"))
         item.hasLoudness
             = check.number(json, "loudness_lufs", where, -40.0, -5.0, item.loudnessLufs);
+    if (json.contains("grade")) {
+        QString error;
+        if (!json.value("grade").isObject())
+            check.fail(where + ".grade",
+                       "must be an object such as {\"saturation\": 20, \"temperature\": 5500}.");
+        else if (!colorFilters(json.value("grade").toObject(), item.filters, error))
+            check.fail(where + ".grade." + error.section(QLatin1Char(':'), 0, 0),
+                       error.section(QLatin1Char(':'), 1).trimmed());
+        for (const auto &filter : item.filters) {
+            if (context.hasFilter && !context.hasFilter(filter.id))
+                check.fail(where + ".grade",
+                           QStringLiteral("this Shotcut has no %1 filter.").arg(filter.id));
+        }
+    }
     const auto filters = json.value("filters");
     if (!filters.isUndefined() && !filters.isArray()) {
         check.fail(where + ".filters", "must be a list of {\"id\", \"params\"}.");
@@ -694,6 +723,73 @@ bool parse(const QJsonObject &json, const Context &context, Plan &plan, QStringL
     return errors.isEmpty();
 }
 
+bool colorFilters(const QJsonObject &color, QList<Filter> &filters, QString &error)
+{
+    static const QStringList keys{"brightness", "contrast", "saturation", "temperature", "lut"};
+    for (auto it = color.constBegin(); it != color.constEnd(); ++it) {
+        if (!keys.contains(it.key())) {
+            error = QStringLiteral("%1: unknown; use %2.").arg(it.key(), keys.join(", "));
+            return false;
+        }
+    }
+    auto number = [&](const char *key, double minimum, double maximum, double &value) {
+        const auto json = color.value(QLatin1String(key));
+        if (!json.isDouble() || json.toDouble() < minimum || json.toDouble() > maximum) {
+            error = QStringLiteral("%1: must be a number from %2 to %3.")
+                        .arg(QLatin1String(key))
+                        .arg(minimum)
+                        .arg(maximum);
+            return false;
+        }
+        value = json.toDouble();
+        return true;
+    };
+    // The values as each filter's panel sets them (src/qml/filters/*/ui*.qml).
+    double value = 0.0;
+    if (color.contains("brightness")) {
+        if (!number("brightness", -100, 100, value))
+            return false;
+        filters.append({"brightness", {{"level", 1.0 + value / 100.0}}});
+    }
+    if (color.contains("contrast")) {
+        if (!number("contrast", -100, 100, value))
+            return false;
+        // 0.5 is unchanged; gamma (1 - v) * 2 and gain v * 2.
+        const double level = 0.5 + value / 200.0;
+        QJsonObject parameters;
+        for (const char *channel : {"r", "g", "b"}) {
+            parameters[QStringLiteral("gamma_%1").arg(QLatin1String(channel))] = (1.0 - level)
+                                                                                 * 2.0;
+            parameters[QStringLiteral("gain_%1").arg(QLatin1String(channel))] = level * 2.0;
+        }
+        filters.append({"contrast", parameters});
+    }
+    if (color.contains("saturation")) {
+        if (!number("saturation", -100, 200, value))
+            return false;
+        // The percentage divided by 800.
+        filters.append({"frei0r.saturat0r", {{"0", (100.0 + value) / 800.0}}});
+    }
+    if (color.contains("temperature")) {
+        if (!number("temperature", 1000, 15000, value))
+            return false;
+        // A gray neutral color and the Kelvin divided by 15000.
+        filters.append({"frei0r.colgate", {{"0", "#7f7f7f"}, {"1", value / 15000.0}}});
+    }
+    if (color.contains("lut")) {
+        const auto path = color.value("lut").toString().trimmed();
+        if (path.isEmpty() || !QFileInfo(path).isFile()) {
+            error = QStringLiteral("lut: the file %1 does not exist (a .cube or .3dl file).")
+                        .arg(path);
+            return false;
+        }
+        filters.append(
+            {"avfilter.lut3d",
+             {{"av.file", QFileInfo(path).absoluteFilePath()}, {"av.interp", "tetrahedral"}}});
+    }
+    return true;
+}
+
 QJsonObject summary(const Plan &plan, double fps)
 {
     QJsonArray tracks;
@@ -711,6 +807,8 @@ QJsonObject summary(const Plan &plan, double fps)
                 json["out"] = seconds(item.out + 1, fps);
                 if (item.crossfade)
                     json["crossfade"] = seconds(item.crossfade, fps);
+                if (!qFuzzyCompare(item.speed, 1.0))
+                    json["speed"] = item.speed;
                 steps += (item.crossfade ? 1 : 0) + (item.fadeIn ? 1 : 0) + (item.fadeOut ? 1 : 0)
                          + (item.hasVolume ? 1 : 0) + (item.hasLoudness ? 1 : 0)
                          + item.filters.size();
@@ -770,6 +868,12 @@ QJsonObject schema()
             "fade_in": {"type": ["number", "string"]}, "fade_out": {"type": ["number", "string"]},
             "volume_db": {"type": "number", "minimum": -70, "maximum": 24},
             "loudness_lufs": {"type": "number", "minimum": -40, "maximum": -5},
+            "grade": {"type": "object", "description": "Color of the clip, as adjust_color: brightness, contrast (-100 to 100, 0 unchanged), saturation (-100 black and white to 200), temperature (Kelvin of the light of the shot: 6500 neutral, less is warmer, more is cooler) and lut (a .cube file).",
+              "properties": {"brightness": {"type": "number"}, "contrast": {"type": "number"},
+                "saturation": {"type": "number"}, "temperature": {"type": "number"}, "lut": {"type": "string"}}},
+            "speed": {"type": "number", "minimum": 0.1, "maximum": 20,
+              "description": "2 plays twice as fast, 0.5 is slow motion; in and out stay times of the file, so the clip lasts (out - in) / speed."},
+            "keep_pitch": {"type": "boolean", "description": "With speed: voices keep their pitch (default true)."},
             "filters": {"type": "array", "items": {"type": "object",
               "properties": {"id": {"type": "string"}, "params": {"type": "object"}}, "required": ["id"]}},
             "text": {"type": "string"},

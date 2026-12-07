@@ -590,6 +590,18 @@ Se copiaron los comandos para que puedas ejecutarlos en una terminal.</translati
         <source>Subtitles</source>
         <translation>Subtítulos</translation>
     </message>
+    <message>
+        <source>Set clip speed</source>
+        <translation>Cambiar la velocidad del clip</translation>
+    </message>
+    <message>
+        <source>Speed ramp</source>
+        <translation>Rampa de velocidad</translation>
+    </message>
+    <message>
+        <source>Adjust color</source>
+        <translation>Ajustar el color</translation>
+    </message>
 </context>
 <context>
     <name>AlignAudioDialog</name>

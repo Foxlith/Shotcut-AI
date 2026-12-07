@@ -166,6 +166,9 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `review_timeline` | Revisa el montaje como un editor y lista qué arreglar, con su tiempo y cómo: tramos en negro, cortes de menos de 0,4 s, textos demasiado cortos para leerse o a la vez, sonido después de la imagen o música que se acaba antes, pistas silenciadas u ocultas con clips, ganancia excesiva y final sin fundido. Incluye una lista de comprobación final. |
 | `add_subtitles` | Subtítulos quemados con estilo: una pista de subtítulos nueva (panel *Subtítulos*) y el filtro *Quemar subtítulos* en la salida. Acepta los segmentos de `transcribe`; `words_per_item` los parte en trozos cortos como en los *reels*. |
 | `reframe_vertical` | Versión vertical (9:16) para Reels, Shorts o TikTok: un proyecto nuevo junto al actual donde cada clip llena el cuadro (centrado), y lo abre. El original no cambia; hay que guardarlo antes. |
+| `set_clip_speed` | Cámara lenta o acelerado de un clip de vídeo o audio (de 0,1x a 20x), como el campo *Velocidad* de sus *Propiedades*: usa el mismo trozo del archivo, así que el clip se alarga o se acorta, y conserva sus filtros. Por defecto mueve los clips siguientes de la pista (`ripple`) y mantiene el tono de las voces (`keep_pitch`). |
+| `speed_ramp` | Rampa de velocidad: la velocidad cambia poco a poco entre puntos (por ejemplo normal → cámara lenta → rápido). Parte el clip en tramos cortos, cada uno a su velocidad, así que funciona con cualquier vídeo y cada tramo se puede retocar. |
+| `adjust_color` | Corrige o da estilo al color de un clip o de todo el vídeo (`whole_video`): brillo, contraste y saturación (de −100 a 100; saturación −100 es blanco y negro), temperatura en Kelvin (6500 neutro; menos calienta la imagen, más la enfría) y una LUT 3D (`.cube`). Usa los filtros de Shotcut (*Brillo*, *Contraste*, *Saturación*, *Balance de blancos* y *LUT (3D)*): llamarla otra vez cambia los mismos y se pueden ajustar en *Filtros*. |
 
 ### Estilos de texto
 
@@ -202,14 +205,14 @@ En lugar de 30 llamadas clip a clip, la IA describe el resultado y Shotcut AI lo
 
 - `mode`: `replace` (el plan es la edición entera; las pistas son V1, V2… y A1, A2… en el orden del plan) o `add` (añade a lo que hay; `"track": "V1"` continúa esa pista, y un fundido cruzado puede empezar sobre su último clip). Si la línea de tiempo tiene clips, hay que decirlo.
 - `media`: claves cortas para los archivos; un clip también acepta un id como `m1` (de `get_timeline`) o una ruta absoluta.
-- Clips: `media`, `in`, `out` (o `duration`), `start`, `transition_in` (`crossfade` o `cut`, con `duration`), `fade_in`, `fade_out`, `volume_db`, `loudness_lufs` y `filters` (ids de `list_filters`).
+- Clips: `media`, `in`, `out` (o `duration`), `start`, `transition_in` (`crossfade` o `cut`, con `duration`), `fade_in`, `fade_out`, `volume_db`, `loudness_lufs`, `filters` (ids de `list_filters`), `speed` (con `keep_pitch`; `in` y `out` siguen siendo del archivo, así que el clip dura `(out − in) / speed`) y `grade` (el color, con las claves de `adjust_color`: `{"saturation": 20, "temperature": 5500}`).
 - Textos (en pistas `text` o `video`): `text`, `start`, `end` (o `duration`), `position` (`top`, `center`, `bottom`), `color` y `background`.
 - `project` es opcional: un plan no cambia el modo de vídeo; si no coincide, o si `target_duration` no cuadra, la respuesta lo avisa.
-- Aún no: subtítulos, velocidad y *ducking* (Etapa 6); el plan los rechaza con un mensaje claro.
+- Aún no: subtítulos (se ponen con `add_subtitles`) y *ducking*; el plan los rechaza con un mensaje claro.
 - Si algo falla a mitad (por ejemplo, un filtro que solo se puede poner una vez), Shotcut AI deshace lo hecho: o se aplica todo o nada.
 
-**Evals:** `ai/evals/` tiene 15 encargos con su plan de referencia y comprobaciones (duración, clips, fundidos, textos y estilo, música, tramos, marcadores, filtros, sonoridad, exportación o lo que diga `review_timeline`); 5 tienen también la versión clip a clip. `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta en la app abierta (el CI de Linux también):
-- con el plan: **15/15, una llamada por encargo**;
+**Evals:** `ai/evals/` tiene 16 encargos con su plan de referencia y comprobaciones (duración, clips, fundidos, textos y estilo, música, tramos, marcadores, filtros, velocidad, sonoridad, exportación o lo que diga `review_timeline`); 5 tienen también la versión clip a clip. `python scripts/run_edit_plan_evals.py --make-media DIR` los ejecuta en la app abierta (el CI de Linux también):
+- con el plan: **16/16, una llamada por encargo**;
 - clip a clip: 30 llamadas y 29 pasos para 5 encargos.
 
 Más opciones:
@@ -247,7 +250,7 @@ Para Claude Desktop, sube la carpeta `ai/plugin/skills/editor-video` como Skill 
 
 El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, sin Claude Desktop ni ningún otro programa:
 
-- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **47 herramientas** de Shotcut AI y las 4 del servidor oficial.
+- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **50 herramientas** de Shotcut AI y las 4 del servidor oficial.
   - Las herramientas se ejecutan **dentro de la app** con el mismo código que el servidor MCP (no hace falta que el servidor esté activado).
   - Cada cambio es un paso «IA: …» que aparece en el chat y en *Lo que cambió la IA*.
 - **Análisis de medios:** con Claude, el panel arranca también `shotcut-analysis` (silencios, transcripción, escenas, sonoridad…) y le da sus 11 herramientas (`get_jobs` se llama allí `analysis_get_jobs`), así que *«quita los silencios»* funciona sin otro programa.
@@ -255,7 +258,7 @@ El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, 
 - **Razonamiento:** en el bucle, los bloques de razonamiento vuelven a la API tal cual, con su firma.
 - **Entradas de herramientas en *streaming*:** el JSON se comprueba de forma estricta y una entrada rota vuelve a Claude como error, sin ejecutarse. Si la respuesta se corta (`max_tokens`) o Claude la rechaza (`refusal`), no se ejecuta nada.
 - **Clave:** la clave se guarda en los ajustes del panel; en Windows va cifrada con DPAPI para el usuario. Si no hay ninguna, se usa `ANTHROPIC_API_KEY`.
-- **Modelo local (llama.cpp) u OpenAI compatible:** reciben 15 herramientas básicas (ver, añadir, cortar, recortar, fundidos, transiciones, títulos, volumen, exportar y deshacer), porque tienen menos contexto.
+- **Modelo local (llama.cpp) u OpenAI compatible:** reciben 17 herramientas básicas (ver, añadir, cortar, recortar, fundidos, transiciones, títulos, volumen, velocidad, color, exportar y deshacer), porque tienen menos contexto.
 - **Pruebas:**
   - `tests/test_anthropic_provider.cpp` comprueba la petición y la lectura de un *stream* grabado;
   - para probar la app sin clave, `SHOTCUT_AI_CLAUDE_URL` apunta el proveedor a un servidor simulado (solo `http://127.0.0.1` o `localhost`).
@@ -267,7 +270,7 @@ Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene
 | | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
 |---|---|---|
 | Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
-| Herramientas | Las 47 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Herramientas | Las 50 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
 | Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
 
 Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.

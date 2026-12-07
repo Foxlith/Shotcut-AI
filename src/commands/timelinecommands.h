@@ -919,6 +919,8 @@ public:
     void setXmlAfter(const QString &xml);
     void setPosition(int trackIndex, int clipIndex, int position);
     void setRippleAllTracks(bool);
+    /// Overrides the Ripple setting of the timeline (call it after setXmlAfter).
+    void setRipple(bool ripple) { m_ripple = ripple; }
     int trackIndex() const { return m_trackIndex; }
     int clipIndex() const { return m_clipIndex; }
     int position() const { return m_position; }

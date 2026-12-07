@@ -327,6 +327,100 @@ private slots:
         QVERIFY(result.warnings.at(1).contains("target_duration"));
     }
 
+    void speedChangesTheLengthOnTheTimeline()
+    {
+        // 2 s of the file at 2x last 1 s; then 1 s at 0.5x lasts 2 s.
+        const auto json = plan(QJsonArray{
+            QJsonObject{{"type", "video"},
+                        {"items",
+                         QJsonArray{QJsonObject{{"media", "a"}, {"in", 1}, {"out", 3}, {"speed", 2}},
+                                    QJsonObject{{"media", "b"},
+                                                {"in", 0},
+                                                {"out", 1},
+                                                {"speed", 0.5},
+                                                {"keep_pitch", false}}}}}});
+        EditPlan::Plan result;
+        QStringList errors;
+        QVERIFY2(EditPlan::parse(json, context(), result, errors), qPrintable(errors.join('\n')));
+        const auto &items = result.tracks.at(0).items;
+        QCOMPARE(items.at(0).in, 25);
+        QCOMPARE(items.at(0).out, 74);
+        QCOMPARE(items.at(0).length, 25);
+        QVERIFY(items.at(0).keepPitch);
+        QCOMPARE(items.at(1).start, 25);
+        QCOMPARE(items.at(1).length, 50);
+        QVERIFY(!items.at(1).keepPitch);
+        QCOMPARE(result.duration, 75);
+        QCOMPARE(EditPlan::summary(result, 25.0)
+                     .value("tracks")
+                     .toArray()
+                     .at(0)
+                     .toObject()
+                     .value("items")
+                     .toArray()
+                     .at(0)
+                     .toObject()
+                     .value("speed")
+                     .toDouble(),
+                 2.0);
+
+        const auto wrong = plan(QJsonArray{QJsonObject{
+            {"type", "video"},
+            {"items",
+             QJsonArray{QJsonObject{{"media", "a"}, {"speed", 50}},
+                        QJsonObject{{"media", "/media/photo.jpg"}, {"duration", 2}, {"speed", 2}},
+                        QJsonObject{{"media", "b"}, {"speed", 2}, {"keep_pitch", "yes"}}}}}});
+        errors.clear();
+        QVERIFY(!EditPlan::parse(wrong, context(), result, errors));
+        QVERIFY(mentions(errors, "tracks[0].items[0].speed", "from 0.1 to 20"));
+        QVERIFY(mentions(errors, "tracks[0].items[1].speed", "still image"));
+        QVERIFY(mentions(errors, "tracks[0].items[2].keep_pitch", "true or false"));
+    }
+
+    void gradeBecomesFilters()
+    {
+        QList<EditPlan::Filter> filters;
+        QString error;
+        QVERIFY(EditPlan::colorFilters(QJsonObject{{"brightness", 10},
+                                                   {"contrast", 40},
+                                                   {"saturation", -100},
+                                                   {"temperature", 3000}},
+                                       filters,
+                                       error));
+        QCOMPARE(filters.size(), 4);
+        QCOMPARE(filters.at(0).id, QStringLiteral("brightness"));
+        QCOMPARE(filters.at(0).params.value("level").toDouble(), 1.1);
+        QCOMPARE(filters.at(1).id, QStringLiteral("contrast"));
+        QCOMPARE(filters.at(1).params.value("gain_r").toDouble(), 1.4);
+        QVERIFY(qAbs(filters.at(1).params.value("gamma_b").toDouble() - 0.6) < 1e-9);
+        QCOMPARE(filters.at(2).id, QStringLiteral("frei0r.saturat0r"));
+        QCOMPARE(filters.at(2).params.value("0").toDouble(), 0.0);
+        QCOMPARE(filters.at(3).id, QStringLiteral("frei0r.colgate"));
+        QCOMPARE(filters.at(3).params.value("1").toDouble(), 0.2);
+
+        filters.clear();
+        QVERIFY(!EditPlan::colorFilters(QJsonObject{{"glow", 1}}, filters, error));
+        QVERIFY(error.startsWith("glow:"));
+        QVERIFY(!EditPlan::colorFilters(QJsonObject{{"saturation", 500}}, filters, error));
+        QVERIFY(error.contains("-100 to 200"));
+        QVERIFY(!EditPlan::colorFilters(QJsonObject{{"lut", "/no/such.cube"}}, filters, error));
+        QVERIFY(error.startsWith("lut:"));
+
+        // In a plan the grade of a clip adds its filters; this context only has brightness.
+        const auto json = plan(QJsonArray{QJsonObject{
+            {"type", "video"},
+            {"items",
+             QJsonArray{QJsonObject{{"media", "a"}, {"grade", QJsonObject{{"brightness", -20}}}},
+                        QJsonObject{{"media", "b"}, {"grade", QJsonObject{{"saturation", 20}}}},
+                        QJsonObject{{"media", "a"}, {"grade", "warm"}}}}}});
+        EditPlan::Plan result;
+        QStringList errors;
+        QVERIFY(!EditPlan::parse(json, context(), result, errors));
+        QVERIFY(mentions(errors, "tracks[0].items[1].grade", "no frei0r.saturat0r filter"));
+        QVERIFY(mentions(errors, "tracks[0].items[2].grade", "must be an object"));
+        QVERIFY(!mentions(errors, "tracks[0].items[0]", ""));
+    }
+
     void schemaForTheTool()
     {
         const auto strict = EditPlan::schema();

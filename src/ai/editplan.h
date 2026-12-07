@@ -40,6 +40,9 @@
 namespace EditPlan {
 
 constexpr int kVersion = 1;
+/// The speeds a clip can take (the Speed field of Shotcut goes from 0.0025 to 50).
+constexpr double kMinSpeed = 0.1;
+constexpr double kMaxSpeed = 20.0;
 
 /// A file used by the plan, as the application sees it.
 struct MediaInfo
@@ -96,8 +99,11 @@ struct Item
     // A clip.
     QString path;
     int in = 0;
-    int out = 0; // inclusive
+    int out = 0; // inclusive, in the file: length is the time on the timeline
     bool still = false;
+    /// 2 plays twice as fast (the clip lasts half as long), 0.5 is slow motion.
+    double speed = 1.0;
+    bool keepPitch = true;
     int crossfade = 0;
     int fadeIn = 0;
     int fadeOut = 0;
@@ -155,6 +161,12 @@ struct Plan
     int duration = 0;
     QStringList warnings;
 };
+
+/// The Shotcut filters for a "grade" object (adjust_color and the clips of a plan):
+/// brightness, contrast and saturation from -100 to 100 (saturation up to 200), temperature
+/// in Kelvin and lut, a .cube file. Returns false with the problem in \a error (the key
+/// that is wrong first).
+bool colorFilters(const QJsonObject &color, QList<Filter> &filters, QString &error);
 
 /// Reads a time: seconds (number) or a timecode such as "01:02.5" or "120f".
 bool parseTime(const QJsonValue &value, double fps, int &frames, QString &error);

@@ -17,7 +17,7 @@ Cada encargo de `ai/evals/*.json` es una petición en palabras normales con comp
 | **Estética del estilo** | Ritmo, transiciones y textos del estilo (`ai/plugin/skills/editor-video/estilos`) | Mezcla estilos | Ignora el estilo | Manual o con un juez (ver abajo) |
 
 - **Aprobado:** todas las comprobaciones automáticas en verde y al menos 9 de 12.
-- **Eficiencia** (no puntúa, se informa): llamadas a herramientas, pasos de deshacer, tokens y tiempo. Con el plan de referencia son 15 llamadas para los 15 encargos; clip a clip, 30 para los 5 que tienen esa versión.
+- **Eficiencia** (no puntúa, se informa): llamadas a herramientas, pasos de deshacer, tokens y tiempo. Con el plan de referencia son 16 llamadas para los 16 encargos; clip a clip, 30 para los 5 que tienen esa versión.
 
 ## Cómo revisar lo que no es automático
 

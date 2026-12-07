@@ -281,6 +281,23 @@ La primera release se publicará al fusionar este trabajo en `master`. Desde esa
 - [x] Conjunto completo de *evals* con rúbrica (15 encargos, `ai/evals/RUBRICA.md` y `scripts/run_ai_evals.py`, que hace que Claude los ejecute solo).
 - **Falta (Fox):** ejecutar `run_ai_evals.py` con una clave real, con y sin `--without-plan`, para medir si el plan edita mejor con un modelo de verdad.
 
+### Etapa 7 — Velocidad y color (M)
+
+Los puntos 3.6 y 3.8 de la hoja de ruta.
+
+- [x] `set_clip_speed`: cámara lenta y acelerado como el campo *Velocidad* de las *Propiedades*. Usa el mismo trozo del archivo, conserva los filtros y hace *ripple*.
+- [x] `speed_ramp`: rampa de velocidad en tramos cortos. Funciona con cualquier archivo; *Time Remap* rechaza los que tienen B-frames, que son la mayoría de los de móvil, y en ese caso abre un diálogo.
+- [x] `adjust_color`: brillo, contraste, saturación, temperatura y LUT 3D, en un clip o en todo el vídeo.
+- [x] Encargo de evaluación 16, «cámara lenta en blanco y negro»: con el plan, 16/16.
+- [x] EditPlan: `speed`, `keep_pitch` y `grade` en los clips. `export_edit_plan` devuelve la velocidad.
+- ✅ Comprobado en la app real con un vídeo contador de fotogramas:
+  - la rampa muestra los fotogramas previstos (96 a los 5 s, 144 a los 10,2 s);
+  - −100 de saturación da blanco y negro;
+  - 3000 K calienta la imagen (R−B de −8 a +95);
+  - la LUT de prueba invierte los colores y se quita.
+
+  La prueba en vivo del CI lo comprueba y lo deshace. Arreglado de paso: poner un entero donde un filtro tenía una fracción (0 sobre 0,125) no cambiaba nada.
+
 ### Siempre, en paralelo
 
 - **Fox:**

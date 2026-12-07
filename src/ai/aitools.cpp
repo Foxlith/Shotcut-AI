@@ -377,6 +377,18 @@ bool isOwnName(const QString &name, const QString &resource)
     return !name.isEmpty() && name != QFileInfo(resource).fileName();
 }
 
+/// The file of a timeline clip. A clip at another speed has the resource "speed:file".
+QString clipResource(const QModelIndex &index)
+{
+    auto resource = index.data(MultitrackModel::ResourceRole).toString();
+    if (index.data(MultitrackModel::ServiceRole).toString() == QLatin1String("timewarp")) {
+        const int colon = resource.indexOf(QLatin1Char(':'));
+        if (colon > 0)
+            resource = resource.mid(colon + 1);
+    }
+    return resource;
+}
+
 QJsonObject clipJson(int trackIndex, int clipIndex, bool full = false)
 {
     const auto index = clipModelIndex(trackIndex, clipIndex);
@@ -395,7 +407,7 @@ QJsonObject clipJson(int trackIndex, int clipIndex, bool full = false)
     const int in = index.data(MultitrackModel::InPointRole).toInt();
     const int out = index.data(MultitrackModel::OutPointRole).toInt();
     const auto name = index.data(MultitrackModel::NameRole).toString();
-    const auto resource = index.data(MultitrackModel::ResourceRole).toString();
+    const auto resource = clipResource(index);
     if (!resource.isEmpty())
         clip["media"] = mediaRef(resource);
     if (full || resource.isEmpty() || isOwnName(name, resource))
@@ -803,7 +815,14 @@ bool setFilterValues(QmlFilter *filter, const QJsonObject &parameters, QString &
             filter->set(it.key(), value.toBool());
         } else if (value.isDouble()) {
             const double number = value.toDouble();
-            if (std::floor(number) == number && std::fabs(number) < 2147483647.0)
+            // QmlFilter::set(int) compares with get_int(): setting 0 where 0.125 is stored
+            // would change nothing, so a fraction is replaced as a double.
+            const auto key = it.key().toUtf8();
+            auto &service = filter->service();
+            const bool fractionNow = service.get(key.constData())
+                                     && service.get_double(key.constData())
+                                            != service.get_int(key.constData());
+            if (std::floor(number) == number && std::fabs(number) < 2147483647.0 && !fractionNow)
                 filter->set(it.key(), int(number));
             else
                 filter->set(it.key(), number);
@@ -1052,6 +1071,7 @@ QJsonObject jobJson(int index, AbstractJob *job)
 /// Adds a filter to a timeline clip like add_filter and sets its properties. Returns the
 /// row of the new filter in the clip's filters, or -1 with error.
 int addLoadedFilter(QmlMetadata *meta, const QJsonObject &parameters, QString &error);
+bool loadOutputFilters(QString &error);
 
 int addClipFilter(
     int track, int clip, const QString &id, const QJsonObject &parameters, QString &error)
@@ -1075,6 +1095,15 @@ int addOutputFilter(const QString &id, const QJsonObject &parameters, QString &e
         error = QStringLiteral("The filter %1 is not available in this build.").arg(id);
         return -1;
     }
+    if (!loadOutputFilters(error))
+        return -1;
+    return addLoadedFilter(meta, parameters, error);
+}
+
+/// Shows the filters of the timeline output in the Filters panel, like selecting Output in
+/// the timeline.
+bool loadOutputFilters(QString &error)
+{
     showProjectInPlayer();
     timeline()->selectMultitrack();
     timeline()->flushSelection();
@@ -1082,9 +1111,21 @@ int addOutputFilter(const QString &id, const QJsonObject &parameters, QString &e
     auto model = filters()->attachedModel();
     if (!model->producer() || model->producer()->type() != mlt_service_tractor_type) {
         error = QStringLiteral("Could not select the output of the timeline.");
-        return -1;
+        return false;
     }
-    return addLoadedFilter(meta, parameters, error);
+    return true;
+}
+
+/// The row of the first filter with this id in the Filters panel, or -1.
+int loadedFilterRow(const QString &id)
+{
+    auto model = filters()->attachedModel();
+    for (int row = 0; row < model->rowCount(); ++row) {
+        auto meta = model->getMetadata(row);
+        if (meta && meta->uniqueId() == id)
+            return row;
+    }
+    return -1;
 }
 
 /// Adds a filter to what the Filters panel shows (a clip or the output) and sets its
@@ -1140,13 +1181,7 @@ int clipFilterRow(int track, int clip, const QString &id)
     QString error;
     if (!loadClipFilters(track, clip, error))
         return -1;
-    auto model = filters()->attachedModel();
-    for (int row = 0; row < model->rowCount(); ++row) {
-        auto meta = model->getMetadata(row);
-        if (meta && meta->uniqueId() == id)
-            return row;
-    }
-    return -1;
+    return loadedFilterRow(id);
 }
 
 /// The video track named "Titles" (in the language of the app), created above the others
@@ -1459,6 +1494,110 @@ std::unique_ptr<Mlt::Producer> openMedia(const QString &path, QString &error)
     return producer;
 }
 
+/// The producer Shotcut uses for a file played at \a speed (the Speed field of the clip's
+/// Properties): a timewarp producer, or a plain chain at normal speed. Its length is in
+/// frames of the new speed.
+std::unique_ptr<Mlt::Producer> speedProducer(const QString &path,
+                                             double speed,
+                                             bool keepPitch,
+                                             QString &error)
+{
+    std::unique_ptr<Mlt::Producer> producer;
+    if (qFuzzyCompare(speed, 1.0)) {
+        producer.reset(new Mlt::Chain(MLT.profile(), path.toUtf8().constData()));
+    } else {
+        // MLT reads the number with its own locale, as in AvformatProducerWidget.
+        Mlt::Properties number;
+        number.set("speed", speed);
+        const auto resource
+            = QStringLiteral("timewarp:%1:%2").arg(QString::fromLatin1(number.get("speed")), path);
+        producer.reset(new Mlt::Producer(MLT.profile(), resource.toUtf8().constData()));
+        if (producer->is_valid()) {
+            producer->set(kShotcutProducerProperty, "avformat");
+            producer->set("warp_pitch", keepPitch ? 1 : 0);
+        }
+    }
+    if (!producer->is_valid()) {
+        error = QStringLiteral("Shotcut cannot change the speed of %1.").arg(path);
+        return nullptr;
+    }
+    return producer;
+}
+
+/// Plays a timeline clip of a file at \a speed, as the Speed field of its Properties does
+/// (AvformatProducerWidget::recreateProducer and TimelineDock::onProducerChanged): the same
+/// part of the file, in frames of the new speed, with the filters moved to fit. Without
+/// ripple a slower clip only grows into the gap after it; cutShort says how much it lost.
+bool changeClipSpeed(
+    int track, int clip, double speed, bool keepPitch, bool ripple, int &cutShort, QString &error)
+{
+    cutShort = 0;
+    const auto index = clipModelIndex(track, clip);
+    if (index.data(MultitrackModel::IsBlankRole).toBool()
+        || index.data(MultitrackModel::IsTransitionRole).toBool()) {
+        error = QStringLiteral("That is not a clip of a file.");
+        return false;
+    }
+    auto info = multitrack()->getClipInfo(track, clip);
+    if (!info || !info->producer || !info->producer->is_valid()) {
+        error = QStringLiteral("Shotcut could not read the clip.");
+        return false;
+    }
+    Mlt::Producer *before = info->producer;
+    const auto service = QString::fromUtf8(before->get("mlt_service"));
+    if (MLT.isImageProducer(before)
+        || !(service.startsWith(QLatin1String("avformat")) || service == QLatin1String("timewarp")
+             || QString::fromUtf8(before->get(kShotcutProducerProperty))
+                    == QLatin1String("avformat"))) {
+        error = QStringLiteral("Only clips of video and audio files have a speed; give images, "
+                               "texts and colors another duration with trim_clip.");
+        return false;
+    }
+    if (before->get_double("warp_speed") < 0.0) {
+        error = QStringLiteral("The clip plays backwards; change it in its Properties.");
+        return false;
+    }
+    const double oldSpeed = Util::GetSpeedFromProducer(before);
+    auto after
+        = speedProducer(Util::GetFilenameFromProducer(before, false), speed, keepPitch, error);
+    if (!after)
+        return false;
+    Util::passProducerProperties(before, after.get());
+    if (!qFuzzyCompare(speed, 1.0))
+        after->set("warp_pitch", keepPitch ? 1 : 0);
+    Util::updateCaption(after.get());
+    Mlt::Controller::copyFilters(*before, *after, false, MLT.FILTER_INDEX_ALL);
+    const double ratio = oldSpeed / speed;
+    const int length = qMax(1, int(std::lround(before->get_length() * ratio)));
+    const int in = qMin(int(std::lround(info->frame_in * ratio)), length - 1);
+    int out = qMin(int(std::lround(info->frame_out * ratio)), length - 1);
+    const auto requestedOut = out;
+    if (!ripple && clip + 1 < clipCountOf(track)) {
+        const auto next = clipModelIndex(track, clip + 1);
+        int room = info->frame_count;
+        if (next.data(MultitrackModel::IsBlankRole).toBool())
+            room += next.data(MultitrackModel::DurationRole).toInt();
+        out = qMin(out, in + room - 1);
+    }
+    cutShort = requestedOut - out;
+    after->set("length", after->frames_to_time(length, mlt_time_clock));
+    after->set_in_and_out(in, out);
+    MLT.adjustClipFilters(*after,
+                          info->frame_in,
+                          info->frame_out,
+                          in - info->frame_in,
+                          info->frame_out - out,
+                          0);
+    showProjectInPlayer();
+    timeline()->setSelection();
+    auto command = new Timeline::UpdateCommand(*timeline(), track, clip, info->start);
+    command->setXmlAfter(MLT.XML(after.get()));
+    command->setRipple(ripple);
+    command->setRippleAllTracks(false);
+    MAIN.undoStack()->push(command);
+    return true;
+}
+
 EditPlan::Context planContext()
 {
     EditPlan::Context context;
@@ -1475,7 +1614,7 @@ EditPlan::Context planContext()
             if (index.data(MultitrackModel::IsBlankRole).toBool())
                 continue;
             if (!index.data(MultitrackModel::IsTransitionRole).toBool()
-                && QFileInfo(index.data(MultitrackModel::ResourceRole).toString()).isFile()
+                && QFileInfo(clipResource(index)).isFile()
                 && index.data(MultitrackModel::StartRole).toInt()
                            + index.data(MultitrackModel::DurationRole).toInt()
                        == end
@@ -1511,6 +1650,26 @@ int placePlanClip(int track, const EditPlan::Item &item, QString &error)
     if (item.still && producer->get_length() <= item.out)
         producer->set("length", item.out + 1);
     producer->set_in_and_out(item.in, item.out);
+    if (!item.still && !qFuzzyCompare(item.speed, 1.0)) {
+        // in and out are times of the file; the timewarp producer counts frames of the
+        // new speed, and the plan already worked out how long the clip lasts.
+        auto warped = speedProducer(QFileInfo(item.path).absoluteFilePath(),
+                                    item.speed,
+                                    item.keepPitch,
+                                    error);
+        if (!warped) {
+            error = QStringLiteral("%1: %2").arg(item.where, error);
+            return -1;
+        }
+        Util::passProducerProperties(producer.get(), warped.get());
+        warped->set("warp_pitch", item.keepPitch ? 1 : 0);
+        warped->set(kShotcutSkipConvertProperty, 1);
+        Util::updateCaption(warped.get());
+        const int length = warped->get_length();
+        int in = qMin(qRound(item.in / item.speed), qMax(0, length - item.length));
+        warped->set_in_and_out(in, qMin(in + item.length, length) - 1);
+        producer = std::move(warped);
+    }
     // A crossfade moves the clip left over the previous one.
     const int position = item.start + item.crossfade;
     timeline()->overwrite(track, position, MLT.XML(producer.get()), false);
@@ -1711,6 +1870,7 @@ QJsonObject projectPlan(QStringList &warnings)
         QJsonArray items;
         int cursor = 0;    // where the next clip goes without start
         int crossfade = 0; // of the transition just read
+        double previousSpeed = 1.0;
         bool onlyTexts = true;
         for (int clip = 0; clip < clipCountOf(track); ++clip) {
             const auto index = clipModelIndex(track, clip);
@@ -1728,7 +1888,9 @@ QJsonObject projectPlan(QStringList &warnings)
                     continue;
                 }
                 auto previous = items.last().toObject();
-                previous["out"] = round3(previous.value("out").toDouble() + seconds(duration));
+                // in and out are times of the file: a clip at another speed uses more or less.
+                previous["out"] = round3(previous.value("out").toDouble()
+                                         + seconds(duration) * previousSpeed);
                 items.replace(items.size() - 1, previous);
                 crossfade = duration;
                 cursor = start + duration;
@@ -1738,7 +1900,7 @@ QJsonObject projectPlan(QStringList &warnings)
             if (!info || !info->producer)
                 continue;
             const auto service = QString::fromUtf8(info->producer->parent().get("mlt_service"));
-            const auto resource = index.data(MultitrackModel::ResourceRole).toString();
+            const auto resource = clipResource(index);
             QJsonObject item;
             QJsonArray clipFilters;
             QString text;
@@ -1813,9 +1975,21 @@ QJsonObject projectPlan(QStringList &warnings)
             media[key] = QJsonObject{{"path", QDir::toNativeSeparators(resource)}};
             const int in = index.data(MultitrackModel::InPointRole).toInt() - crossfade;
             const int out = index.data(MultitrackModel::OutPointRole).toInt();
+            double speed = index.data(MultitrackModel::SpeedRole).toDouble();
+            if (speed < 0.0)
+                warnings << QStringLiteral("%1 plays backwards: EditPlan v1 keeps its speed "
+                                           "but not the direction.")
+                                .arg(where);
+            speed = speed == 0.0 ? 1.0 : std::abs(speed);
             item["media"] = key;
-            item["in"] = seconds(in);
-            item["out"] = seconds(out + 1);
+            // The in and out of a clip at another speed count frames of that speed.
+            item["in"] = round3(seconds(in) * speed);
+            item["out"] = round3(seconds(out + 1) * speed);
+            if (!qFuzzyCompare(speed, 1.0)) {
+                item["speed"] = round3(speed);
+                if (!info->producer->get_int("warp_pitch"))
+                    item["keep_pitch"] = false;
+            }
             if (crossfade > 0)
                 item["transition_in"] = QJsonObject{{"type", "crossfade"},
                                                     {"duration", seconds(crossfade)}};
@@ -1829,14 +2003,10 @@ QJsonObject projectPlan(QStringList &warnings)
                 item["fade_out"] = seconds(fadeOut);
             if (!clipFilters.isEmpty())
                 item["filters"] = clipFilters;
-            const double speed = index.data(MultitrackModel::SpeedRole).toDouble();
-            if (speed != 0.0 && speed != 1.0)
-                warnings << QStringLiteral("%1 plays at speed %2: EditPlan v1 does not keep speed.")
-                                .arg(where)
-                                .arg(speed);
             items.append(item);
             cursor = start + duration;
             crossfade = 0;
+            previousSpeed = speed;
         }
         QJsonObject json{{"type",
                           audio ? "audio" : (onlyTexts && !items.isEmpty() ? "text" : "video")},
@@ -2909,6 +3079,293 @@ void AiTools::registerTools(Mcp::Server &server)
                     timeline()->fadeOut(track, clip, fadeOut);
                 return Mcp::ToolResult::success(
                     QJsonObject{{"track", track}, {"clip", clipJson(track, clip)}});
+            });
+        });
+
+    schemas << clipSchema(R"json(
+                  "speed": {"type": "number", "minimum": 0.1, "maximum": 20,
+                    "description": "2 plays twice as fast (the clip lasts half as long), 0.5 is slow motion, 1 is normal."},
+                  "keep_pitch": {"type": "boolean", "description": "Voices keep their pitch (default true)."},
+                  "ripple": {"type": "boolean",
+                    "description": "Move the next clips of the track so nothing overlaps or leaves a gap (default true). false: a faster clip leaves a gap and a slower one only grows into the gap after it."})json",
+                          "[\"speed\"]");
+    add("set_clip_speed",
+        "Set clip speed",
+        "Plays a timeline clip of a video or audio file faster or slower, like the Speed field "
+        "of its Properties. The clip keeps the same part of the file, so it gets shorter or "
+        "longer, and its filters stay.",
+        schemas.last().constData(),
+        editing(true),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Set clip speed"), [&]() {
+                int track = -1, clip = -1;
+                QString error;
+                if (!resolveClip(arguments, track, clip, error))
+                    return failure(error);
+                const double speed = arguments.value("speed").toDouble();
+                if (speed < EditPlan::kMinSpeed || speed > EditPlan::kMaxSpeed)
+                    return failure(QStringLiteral("speed goes from %1 to %2.")
+                                       .arg(EditPlan::kMinSpeed)
+                                       .arg(EditPlan::kMaxSpeed));
+                if (timeline()->isTrackLocked(track))
+                    return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
+                int cutShort = 0;
+                if (!changeClipSpeed(track,
+                                     clip,
+                                     speed,
+                                     arguments.value("keep_pitch").toBool(true),
+                                     arguments.value("ripple").toBool(true),
+                                     cutShort,
+                                     error))
+                    return failure(error);
+                QJsonObject result{{"track", track}, {"clip", clipJson(track, clip)}};
+                if (cutShort > 0)
+                    result["note"] = QStringLiteral(
+                                         "The next clip left no room: the clip was cut %1 s "
+                                         "short. Use ripple true to move the next clips.")
+                                         .arg(secondsOf(cutShort));
+                return Mcp::ToolResult::success(result);
+            });
+        });
+
+    schemas << clipSchema(R"json(
+                  "points": {"type": "array", "minItems": 2, "maxItems": 20,
+                    "description": "The speed at moments of the clip, in time order. Between two points the speed changes gradually; before the first and after the last it stays.",
+                    "items": {"type": "object", "additionalProperties": false, "required": ["time", "speed"],
+                      "properties": {
+                        "time": {"type": ["number", "string"], "description": "Time from the start of the clip as it is now."},
+                        "speed": {"type": "number", "minimum": 0.1, "maximum": 20}}}},
+                  "keep_pitch": {"type": "boolean", "description": "Voices keep their pitch (default true)."})json",
+                          "[\"points\"]");
+    add("speed_ramp",
+        "Speed ramp",
+        "Changes the speed of a timeline clip gradually, for example normal, then slow motion, "
+        "then fast. The clip is split into short parts, each one at its speed (as "
+        "set_clip_speed does), so it works with any video file and every part can be adjusted "
+        "later. The clip keeps the same part of the file, so it gets longer or shorter, and "
+        "the next clips of the track move.",
+        schemas.last().constData(),
+        editing(true),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Speed ramp"), [&]() {
+                int track = -1, clip = -1;
+                QString error;
+                if (!resolveClip(arguments, track, clip, error))
+                    return failure(error);
+                if (timeline()->isTrackLocked(track))
+                    return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
+                const auto index = clipModelIndex(track, clip);
+                const int start = index.data(MultitrackModel::StartRole).toInt();
+                const int duration = index.data(MultitrackModel::DurationRole).toInt();
+                // The speeds are absolute: a clip at 2x with a point at 1 goes back to normal.
+                double baseSpeed = std::abs(index.data(MultitrackModel::SpeedRole).toDouble());
+                if (baseSpeed == 0.0)
+                    baseSpeed = 1.0;
+                // The points, in frames from the start of the clip.
+                QList<QPair<int, double>> points;
+                const auto list = arguments.value("points").toArray();
+                for (int i = 0; i < list.size(); ++i) {
+                    const auto point = list.at(i).toObject();
+                    int time = 0;
+                    if (!parseTime(point.value("time"), time, error))
+                        return failure(QStringLiteral("points[%1].time: %2").arg(i).arg(error));
+                    const double speed = point.value("speed").toDouble();
+                    if (speed < EditPlan::kMinSpeed || speed > EditPlan::kMaxSpeed)
+                        return failure(QStringLiteral("points[%1].speed goes from %2 to %3.")
+                                           .arg(i)
+                                           .arg(EditPlan::kMinSpeed)
+                                           .arg(EditPlan::kMaxSpeed));
+                    if (time > duration)
+                        return failure(QStringLiteral("points[%1].time is past the end of the "
+                                                      "clip (%2 s long).")
+                                           .arg(i)
+                                           .arg(secondsOf(duration)));
+                    if (!points.isEmpty() && time <= points.last().first)
+                        return failure(
+                            QStringLiteral("points[%1].time must come after the point before.")
+                                .arg(i));
+                    points.append({time, speed});
+                }
+                if (points.size() < 2)
+                    return failure(QStringLiteral("Give at least two points."));
+                auto speedAt = [&points](double frame) {
+                    if (frame <= points.first().first)
+                        return points.first().second;
+                    for (int i = 1; i < points.size(); ++i) {
+                        if (frame <= points.at(i).first) {
+                            const auto &a = points.at(i - 1);
+                            const auto &b = points.at(i);
+                            return a.second
+                                   + (b.second - a.second) * (frame - a.first)
+                                         / double(b.first - a.first);
+                        }
+                    }
+                    return points.last().second;
+                };
+                // The parts: [from, to) in frames of the clip as it is now, and their speed.
+                // A gradual change gets one part every quarter of a second (2 to 8 parts).
+                struct Part
+                {
+                    int from;
+                    int to;
+                    double speed;
+                };
+                QList<Part> parts;
+                auto addPart = [&](int from, int to, double speed) {
+                    if (to <= from)
+                        return;
+                    if (!parts.isEmpty() && qFuzzyCompare(parts.last().speed, speed)
+                        && parts.last().to == from)
+                        parts.last().to = to;
+                    else
+                        parts.append({from, to, speed});
+                };
+                const double fps = framesPerSecond();
+                addPart(0, qMin(points.first().first, duration), points.first().second);
+                for (int i = 1; i < points.size(); ++i) {
+                    const int from = points.at(i - 1).first;
+                    const int to = qMin(points.at(i).first, duration);
+                    if (qFuzzyCompare(points.at(i - 1).second, points.at(i).second)) {
+                        addPart(from, to, points.at(i).second);
+                        continue;
+                    }
+                    const int steps = qBound(2, int(std::lround((to - from) / (fps / 4.0))), 8);
+                    for (int step = 0; step < steps; ++step) {
+                        const int a = from + (to - from) * step / steps;
+                        const int b = from + (to - from) * (step + 1) / steps;
+                        // Two decimals read well in the clip's name ("clip.mp4 (0.65x)").
+                        addPart(a, b, std::round(speedAt((a + b) / 2.0) * 100.0) / 100.0);
+                    }
+                }
+                addPart(points.last().first, duration, points.last().second);
+                if (parts.size() > 40)
+                    return failure(QStringLiteral("The ramp would need too many parts; use "
+                                                  "fewer points."));
+                showProjectInPlayer();
+                // Split first, last part first so the earlier parts keep their index.
+                for (int i = parts.size() - 1; i > 0; --i) {
+                    if (!timeline()->split(track, clip, start + parts.at(i).from))
+                        return failure(QStringLiteral("Shotcut could not split the clip."));
+                }
+                // Then the speeds, from the end so that the clips before do not move.
+                for (int i = parts.size() - 1; i >= 0; --i) {
+                    const double speed = parts.at(i).speed;
+                    if (qFuzzyCompare(speed, baseSpeed))
+                        continue;
+                    int cutShort = 0;
+                    if (!changeClipSpeed(track,
+                                         clip + i,
+                                         speed,
+                                         arguments.value("keep_pitch").toBool(true),
+                                         true,
+                                         cutShort,
+                                         error))
+                        return failure(error);
+                }
+                QJsonArray result;
+                for (int i = 0; i < parts.size(); ++i)
+                    result.append(clipJson(track, clip + i));
+                const auto last = clipModelIndex(track, clip + parts.size() - 1);
+                return Mcp::ToolResult::success(
+                    QJsonObject{{"track", track},
+                                {"parts", result},
+                                {"duration_before", secondsOf(duration)},
+                                {"duration_after",
+                                 secondsOf(last.data(MultitrackModel::StartRole).toInt()
+                                           + last.data(MultitrackModel::DurationRole).toInt()
+                                           - start)}});
+            });
+        });
+
+    schemas << clipSchema(R"json(
+                  "whole_video": {"type": "boolean", "description": "Adjust the output of the timeline (every clip) instead of one clip."},
+                  "brightness": {"type": "number", "minimum": -100, "maximum": 100, "description": "-100 black, 0 unchanged, +100 twice as bright."},
+                  "contrast": {"type": "number", "minimum": -100, "maximum": 100, "description": "0 unchanged."},
+                  "saturation": {"type": "number", "minimum": -100, "maximum": 200, "description": "-100 black and white, 0 unchanged, +100 twice as colorful."},
+                  "temperature": {"type": "number", "minimum": 1000, "maximum": 15000,
+                    "description": "White balance in Kelvin: the light the shot was taken in. 6500 is neutral daylight; less warms the picture (orange), more cools it (blue)."},
+                  "lut": {"type": "string", "description": "A 3D LUT file (.cube, .3dl...) for a look; empty removes it."})json");
+    add("adjust_color",
+        "Adjust color",
+        "Corrects or grades the color of a timeline clip, or of the whole video, with "
+        "Shotcut's Brightness, Contrast, Saturation, White Balance and LUT (3D) filters. Pass "
+        "only what should change; calling it again changes the same filters, which the person "
+        "can fine-tune in the Filters panel.",
+        schemas.last().constData(),
+        editing(true),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Adjust color"), [&]() {
+                QString error;
+                const bool whole = arguments.value("whole_video").toBool();
+                int track = -1, clip = -1;
+                if (!whole) {
+                    if (!resolveClip(arguments, track, clip, error))
+                        return failure(error);
+                    if (timeline()->isTrackLocked(track))
+                        return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
+                    if (multitrack()->index(track).data(MultitrackModel::IsAudioRole).toBool())
+                        return failure(
+                            QStringLiteral("%1 is an audio track.").arg(trackCode(track)));
+                } else if (trackCount() == 0) {
+                    return failure(QStringLiteral(
+                        "The timeline is empty: add a clip with append_clip first."));
+                }
+                // An empty lut removes the LUT filter; the rest become filters.
+                QJsonObject color;
+                for (const char *key : {"brightness", "contrast", "saturation", "temperature"}) {
+                    if (arguments.contains(QLatin1String(key)))
+                        color[QLatin1String(key)] = arguments.value(QLatin1String(key));
+                }
+                const bool hasLut = arguments.contains("lut");
+                const auto lut = arguments.value("lut").toString().trimmed();
+                if (!lut.isEmpty())
+                    color["lut"] = QDir::cleanPath(localPath(QDir::fromNativeSeparators(lut)));
+                if (color.isEmpty() && !hasLut)
+                    return failure(QStringLiteral(
+                        "Pass brightness, contrast, saturation, temperature and/or lut."));
+                QList<EditPlan::Filter> changes;
+                if (!EditPlan::colorFilters(color, changes, error))
+                    return failure(error);
+                auto load = [&]() {
+                    return whole ? loadOutputFilters(error) : loadClipFilters(track, clip, error);
+                };
+                QJsonArray changed;
+                for (const auto &change : changes) {
+                    if (!load())
+                        return failure(error);
+                    int row = loadedFilterRow(change.id);
+                    if (row >= 0) {
+                        selectFilter(row);
+                        QmlFilter *filter = filters()->currentFilter();
+                        if (!filter || !filter->service().is_valid())
+                            return failure(QStringLiteral("Could not edit %1.").arg(change.id));
+                        if (!setFilterParameters(filter,
+                                                 filters()->attachedModel()->name(row),
+                                                 change.params,
+                                                 error))
+                            return failure(error);
+                    } else {
+                        row = whole ? addOutputFilter(change.id, change.params, error)
+                                    : addClipFilter(track, clip, change.id, change.params, error);
+                        if (row < 0)
+                            return failure(error);
+                    }
+                    changed.append(filterJson(row));
+                }
+                if (hasLut && lut.isEmpty()) {
+                    // An empty lut removes the LUT filter.
+                    if (!load())
+                        return failure(error);
+                    const int row = loadedFilterRow(QStringLiteral("avfilter.lut3d"));
+                    if (row >= 0)
+                        filters()->attachedModel()->remove(row);
+                }
+                QJsonObject result{{"filters", changed}};
+                if (whole)
+                    result["whole_video"] = true;
+                else
+                    result["clip"] = clipJson(track, clip);
+                return Mcp::ToolResult::success(result);
             });
         });
 
@@ -4236,7 +4693,10 @@ QString AiTools::instructions()
         "to change and apply again. Before saying that a video is done, check it with "
         "review_timeline and look at it with render_preview. add_subtitles burns in "
         "subtitles with a style (classic, bold, boxed or minimal, like titles) and "
-        "reframe_vertical makes a 9:16 copy for reels.\n\n"
+        "reframe_vertical makes a 9:16 copy for reels. set_clip_speed gives a clip slow "
+        "motion or plays it faster, speed_ramp changes its speed gradually, and adjust_color "
+        "corrects or grades the color of a clip or of the whole video (a plan has speed and "
+        "grade for each clip too).\n\n"
         "The user may never have edited a video. Answer in the user's language, in plain "
         "words, and explain any editing term that you use. Look at the material before "
         "editing (with the shotcut-analysis server when it is connected). Before a big "

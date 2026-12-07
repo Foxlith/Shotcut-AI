@@ -126,8 +126,9 @@ class TestE1Export(unittest.TestCase):
         source = read(TOOLS)
         self.assertIn("readOnly(),", tool(source, "export_edit_plan"))
         plan = function(source, "QJsonObject projectPlan(")
-        self.assertIn('previous["out"] = round3(previous.value("out").toDouble() + seconds(duration));',
-                      plan)
+        # The crossfade's frames go back to the clip before, at that clip's speed (Stage 7).
+        self.assertIn('previous["out"] = round3(previous.value("out").toDouble() '
+                      '+ seconds(duration) * previousSpeed);', plan)
         self.assertIn("filters()->metadataForService(filter.get())", plan)
         self.assertIn('item["volume_db"]', plan)
         self.assertIn('{"mode", "replace"}', plan)

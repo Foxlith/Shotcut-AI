@@ -80,6 +80,8 @@ const QStringList kCoreEditTools{"get_state",
                                  "add_transition",
                                  "add_title",
                                  "set_volume",
+                                 "set_clip_speed",
+                                 "adjust_color",
                                  "export_video",
                                  "get_jobs",
                                  "undo"};

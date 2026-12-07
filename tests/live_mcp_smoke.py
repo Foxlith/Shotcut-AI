@@ -38,6 +38,8 @@ REQUIRED_TOOLS = {
     "apply_edit_plan", "export_edit_plan",
     # Stage 6: review, subtitles and vertical video.
     "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
+    # Stage 7: speed and color.
+    "set_clip_speed", "speed_ramp", "adjust_color",
 }
 
 
@@ -349,6 +351,56 @@ def review_checks(client, media):
     check(after["tracks"] == before["tracks"], "undo returns the timeline to the start")
 
 
+def speed_color_checks(client, media):
+    """Stage 7: speed, a speed ramp and color, each one step that undo takes back."""
+    before, _ = tool(client, "get_timeline")
+    path = os.path.abspath(media)
+    probe, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [{"media": path}]}]}})
+    length = probe["tracks"][0]["items"][0]["out"]
+    piece = round(min(length, 4.0), 3)
+    # 2 s of the file at 2x and the same at 0.5x: 1 s and 4 s on the timeline.
+    plan, _ = tool(client, "apply_edit_plan", {"dry_run": True, "plan": {
+        "version": 1, "mode": "replace", "tracks": [{"type": "video", "items": [
+            {"media": path, "out": piece / 2, "speed": 2},
+            {"media": path, "out": piece / 2, "speed": 0.5, "grade": {"saturation": -100}}]}]}})
+    items = plan["tracks"][0]["items"]
+    check(abs(items[0]["end"] - piece / 4) < 0.08 and abs(items[1]["end"] - piece * 1.25) < 0.08,
+          "a plan with speed: %.2f s at 2x and at 0.5x" % (piece / 2))
+    tool(client, "apply_edit_plan", {"plan": {"version": 1, "mode": "replace", "tracks": [
+        {"type": "video", "items": [{"media": path, "out": piece}, {"media": path, "out": 1}]}]}})
+    faster, _ = tool(client, "set_clip_speed", {"track": "V1", "clip": 0, "speed": 2})
+    check(abs(faster["clip"]["duration"] - piece / 2) < 0.08 and faster["clip"]["speed"] == 2,
+          "set_clip_speed 2 halves the clip and keeps its media")
+    timeline, _ = tool(client, "get_timeline")
+    check(abs(timeline["tracks"][0]["clips"][1]["start"] - faster["clip"]["end"]) < 0.01,
+          "the next clip moves up (ripple)")
+    exported, _ = tool(client, "export_edit_plan")
+    check(exported["plan"]["tracks"][0]["items"][0].get("speed") == 2,
+          "export_edit_plan keeps the speed")
+    tool(client, "undo")
+    ramp, _ = tool(client, "speed_ramp", {"track": "V1", "clip": 0, "points": [
+        {"time": 0, "speed": 1}, {"time": piece / 2, "speed": 0.5}]})
+    check(len(ramp["parts"]) >= 3 and ramp["duration_after"] > ramp["duration_before"],
+          "speed_ramp splits the clip into %d parts and slows it down" % len(ramp["parts"]))
+    tool(client, "undo")
+    color, _ = tool(client, "adjust_color", {"track": "V1", "clip": 0, "saturation": -100,
+                                            "temperature": 4000})
+    ids = [f["id"] for f in color["filters"]]
+    check(ids == ["frei0r.saturat0r", "frei0r.colgate"]
+          and float(color["filters"][0]["parameters"]["0"]) == 0,
+          "adjust_color adds Saturation (black and white) and White Balance")
+    graded, _ = tool(client, "adjust_color", {"whole_video": True, "brightness": 10})
+    check(graded.get("whole_video") and graded["filters"][0]["id"] == "brightness",
+          "adjust_color can grade the whole video")
+    state, _ = tool(client, "get_state")
+    check(state["undo"]["undo"].startswith(("AI: ", "IA: ")), "each color change is one step")
+    for _ in range(3):
+        tool(client, "undo")
+    after, _ = tool(client, "get_timeline")
+    check(after["tracks"] == before["tracks"], "undo returns the timeline to the start")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -370,6 +422,7 @@ def main():
             editing_checks(client, options.media)
             edit_plan_checks(client, options.media)
             review_checks(client, options.media)
+            speed_color_checks(client, options.media)
         if options.bridge:
             print("MCP through the stdio bridge %s" % options.bridge)
             bridge = BridgeClient(options.bridge, options.url, options.python)

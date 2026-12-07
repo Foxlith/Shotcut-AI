@@ -659,6 +659,42 @@
   - **Pendiente:** seguir al sujeto en el 9:16; velocidad (3.6), color (3.8), asignación de escenas (5.4) y generar recursos (5.5); 6.4 con otras IAs; ejecutar `run_ai_evals.py` con una clave real (Fox).
   - **Visto una vez y no reproducible:** al cancelar el diálogo «Hay archivos perdidos» mientras `open_project` de la IA esperaba, la app se cerró (en un estado enredado de mis pruebas). En una prueba controlada (proyecto con archivos perdidos → *Cancel*) la app sigue abierta y `open_project` responde «Shotcut could not open …».
   - `ctest` 12/12. `--fast`: **896/896 (exit 0)**. clang-format-14 limpio.
+- **Etapa 7: velocidad (3.6) y color (3.8) (`src/ai/aitools.cpp`, `src/ai/editplan.*`, `src/commands/timelinecommands.h`, `src/docks/coproducerdock.cpp`, `ai/evals/16_camara_lenta_y_color.json` (nuevo), `scripts/run_edit_plan_evals.py`, `ai/plugin/skills/editor-video/SKILL.md`, `tests/live_mcp_smoke.py`, `tests/test_edit_plan.cpp`, `tests/test_stage7_speed_color_verification.py` (nuevo), `tests/run_e2e_tests.py`, tests de fases 8 y 9 y Etapas 4 y 5, `docs/*`, `translations/shotcut_es.ts`):** [COMPLETADO — PROBADO EN LA APP REAL]
+  - **`set_clip_speed`** (0,1x–20x): lo mismo que el campo *Velocidad* de *Propiedades* (`AvformatProducerWidget::recreateProducer` + `TimelineDock::onProducerChanged`):
+    - productor `timewarp:<velocidad>:<archivo>` (o `Mlt::Chain` a 1x);
+    - el mismo trozo del archivo, con los filtros copiados y movidos (`adjustClipFilters`);
+    - `Timeline::UpdateCommand` con `setRipple()` nuevo, para hacer *ripple* solo en esa pista;
+    - `keep_pitch` (`warp_pitch`, rubberband) activado por defecto;
+    - helpers `speedProducer()` y `changeClipSpeed()`.
+  - **`speed_ramp`:** parte el clip (`timeline()->split`) en tramos y da a cada uno su velocidad (de 2 a 8 tramos por cambio gradual, redondeados a 2 decimales).
+    - Descarté *Time Remap* por dos motivos:
+      - no admite archivos con B-frames (casi todos los de móvil) y abre un diálogo modal de conversión, que con la IA acabó en cierre;
+      - en la MLT de la jaula (7.36) sus tiempos no son relativos a la entrada del clip, como sí lo son en MLT reciente.
+    - Verificado con un vídeo contador: 96 a los 5 s y 144 a los 10,2 s, como se calculó.
+  - **`adjust_color`:** brillo, contraste, saturación, temperatura (K) y LUT 3D en un clip o en la salida (`whole_video`).
+    - Usa los filtros de Shotcut `brightness`, `contrast`, `frei0r.saturat0r`, `frei0r.colgate` y `avfilter.lut3d`, con los factores de sus paneles QML. `EditPlan::colorFilters()` comparte la conversión.
+    - Si el filtro ya está, lo cambia; `lut: ""` lo quita.
+    - Medido: menos Kelvin calienta la imagen (3000 K, R−B de −8 a +95).
+  - **EditPlan:** los clips aceptan `speed`, `keep_pitch` y `grade` (`color` ya era el de los textos).
+    - `in` y `out` siguen siendo del archivo: el clip dura `(out − in) / speed`.
+    - `export_edit_plan` devuelve la velocidad: pasa los `in`/`out` de fotogramas a la velocidad del clip a tiempos del archivo, y los fundidos cruzados también.
+    - Ida y vuelta idéntica.
+  - **Arreglos de paso:**
+    - `clipResource()`: un clip con velocidad tiene como recurso «2:/ruta», así que la tabla `media` y `export_edit_plan` lo daban por no-archivo;
+    - `setFilterValues`: `QmlFilter::set(int)` compara con `get_int()`, y poner 0 donde había 0,125 no cambiaba nada (saturación −100 fallaba);
+    - `loadOutputFilters()` y `loadedFilterRow()` extraídos.
+  - **Chat:** el modelo local u OpenAI compatible recibe también `set_clip_speed` y `adjust_color` (17 básicas). Las instrucciones del servidor y la Skill (reglas de velocidad y color) las mencionan.
+  - **Evals:** encargo 16, «cámara lenta en blanco y negro», con la comprobación nueva `speed`, y `placed_items` tiene en cuenta la velocidad. Con el plan, **16/16**. `run_ai_evals.py` con el Claude simulado: 16/16.
+  - **Pruebas:**
+    - `live_mcp_smoke.py`, sobre las 50 herramientas: plan con velocidad, `set_clip_speed` con *ripple*, exportar la velocidad, rampa, color en un clip y en todo el vídeo, y todo se deshace;
+    - `test_edit_plan.cpp`, 2 casos nuevos;
+    - `test_stage7_speed_color_verification.py`, 12 casos.
+  - **Pendiente:**
+    - seguir al sujeto en el 9:16;
+    - asignación de escenas (5.4) y generación de recursos (5.5);
+    - 6.4 con otras IAs;
+    - `run_ai_evals.py` con una clave real (Fox).
+  - `ctest` 12/12. `--fast`: **908/908 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -673,7 +709,7 @@
     - volumen y normalización;
     - marcadores (comandos de `markercommands.h`).
   - **Entrega 3:** ✅ EditPlan v1, con `apply_edit_plan` en C++ como un solo paso de deshacer (Etapa 4).
-  - **Entrega 4:** revisión, subtítulos, velocidad, reencuadre 9:16, color y *ducking*.
+  - **Entrega 4:** ✅ revisión, subtítulos, reencuadre 9:16 (Etapa 6), velocidad y color (Etapa 7); falta seguir al sujeto.
   - **Entrega 5:** Skill, estilos y plugin de Claude Code.
   - **Entrega 6:** evaluación.
 - **Pendiente de Fox:**
@@ -686,7 +722,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 896 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 908 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

@@ -67,6 +67,8 @@ TOOLS = [
     "apply_edit_plan", "export_edit_plan",
     # Stage 6: review, subtitles and vertical video.
     "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
+    # Stage 7: speed and color.
+    "set_clip_speed", "speed_ramp", "adjust_color",
 ]
 READ_ONLY_TOOLS = {"get_state", "get_timeline", "get_playlist", "get_frame", "list_actions",
                    "list_filters", "get_clip_filters", "get_jobs", "list_markers",
@@ -77,7 +79,7 @@ UNDOABLE_TOOLS = {"run_action", "add_to_playlist", "append_clip", "insert_clip",
                   "set_fade", "add_track", "set_track", "add_filter", "set_filter_param",
                   "set_filter_enabled", "remove_filter", "add_transition", "add_title",
                   "set_volume", "normalize_audio", "add_marker", "apply_edit_plan",
-                  "add_subtitles"}
+                  "add_subtitles", "set_clip_speed", "speed_ramp", "adjust_color"}
 
 
 def read(path):
@@ -284,7 +286,7 @@ class TestPhase8Server(CodeTestCase):
     def test_t1_tools_are_registered(self):
         sources = tool_sources(self.tools)
         self.assertEqual(sorted(sources), sorted(TOOLS))
-        self.assertEqual(len(TOOLS), 47)
+        self.assertEqual(len(TOOLS), 50)
 
     def test_t1_schemas_are_valid_json_that_refuse_unknown_arguments(self):
         body = block(self.tools, "void AiTools::registerTools(Mcp::Server &server)")
