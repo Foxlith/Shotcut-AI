@@ -94,7 +94,7 @@ También puedes pedirle el vídeo a la IA sin instalar nada más, desde el panel
 2. Escribe lo que quieres, por ejemplo: *«quita los silencios y exporta»*.
 3. Cada cambio aparece en el chat («✓ IA: …») y en *Lo que cambió la IA*, y se deshace con `Ctrl+Z`.
 
-Si no quieres pagar ni conectarte, elige **Modelo local**: descarga un modelo desde el mismo diálogo y funciona sin Internet. Es más limitado: tiene las 17 herramientas básicas en lugar de las 50.
+Si no quieres pagar ni conectarte, elige **Modelo local**: descarga un modelo desde el mismo diálogo y funciona sin Internet. Es más limitado: tiene las 17 herramientas básicas en lugar de las 52.
 
 ## Problemas comunes
 

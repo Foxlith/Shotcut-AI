@@ -13,6 +13,8 @@ docs/ROADMAP_SHOTCUT_AI.md.
       the frame of each cut found by bisection
 - F3: the rectangle covers the frame with fill (without fill an export kept the picture at
       its own size, which the preview did not show)
+- K1: ken_burns (a slow zoom or pan) and picture_in_picture (a small picture in a corner) set
+      the clip's Size, Position & Rotate filter in percent, as Shotcut writes it
 - M1: match_script in shotcut-analysis: takes per scene from transcripts, names and the
       descriptions given, each best take used once, with the reason
 """
@@ -102,6 +104,33 @@ class TestF3Cover(unittest.TestCase):
         self.assertIn("qMax(double(newWidth), newHeight * aspect)", body)
         self.assertIn("qBound(newWidth - pictureWidth, newWidth / 2.0 - center * pictureWidth, 0.0)",
                       body)
+
+
+class TestK1KenBurnsAndPictureInPicture(unittest.TestCase):
+    def setUp(self):
+        self.source = read(TOOLS)
+
+    def test_frame_helper(self):
+        body = function(self.source, "int setClipFrame(")
+        self.assertIn('{"transition.fill", 1}', body)
+        self.assertIn('clipFilterRow(track, clip, QStringLiteral("affineSizePosition"))', body)
+        self.assertIn('QStringLiteral("%1%/%2%:%3%x%4%")',
+                      function(self.source, "QString percentRect("))
+
+    def test_tools(self):
+        ken = tool(self.source, "ken_burns")
+        self.assertIn('edit(tr("Ken Burns"),', ken)
+        self.assertIn('QStringLiteral("0=%1;-1=%2").arg(from, to)', ken)
+        self.assertIn("qBound(100.0 - size, 50.0 - x * size, 0.0)", ken)
+        pip = tool(self.source, "picture_in_picture")
+        self.assertIn('edit(tr("Picture in picture"),', pip)
+        self.assertIn("Nothing is under this clip", pip)
+        spanish = read(PROJECT_ROOT / "translations" / "shotcut_es.ts")
+        self.assertIn("<source>Ken Burns</source>\n        <translation>Efecto Ken Burns</translation>",
+                      spanish)
+        self.assertIn("<source>Picture in picture</source>\n        "
+                      "<translation>Imagen dentro de imagen</translation>", spanish)
+        self.assertIn("- [x] **3.7**", read(PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"))
 
 
 class TestM1MatchScript(unittest.TestCase):

@@ -168,6 +168,8 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 | `reframe_vertical` | Versión vertical (9:16) para Reels, Shorts o TikTok: un proyecto nuevo junto al actual donde cada clip llena el cuadro, y lo abre. Con `follow` el encuadre de cada clip sigue a su sujeto (lo que se mueve, las personas) como lo haría un cámara: con calma y saltando solo en los cortes; sin él, va centrado. El original no cambia; hay que guardarlo antes. |
 | `set_clip_speed` | Cámara lenta o acelerado de un clip de vídeo o audio (de 0,1x a 20x), como el campo *Velocidad* de sus *Propiedades*: usa el mismo trozo del archivo, así que el clip se alarga o se acorta, y conserva sus filtros. Por defecto mueve los clips siguientes de la pista (`ripple`) y mantiene el tono de las voces (`keep_pitch`). |
 | `speed_ramp` | Rampa de velocidad: la velocidad cambia poco a poco entre puntos (por ejemplo normal → cámara lenta → rápido). Parte el clip en tramos cortos, cada uno a su velocidad, así que funciona con cualquier vídeo y cada tramo se puede retocar. |
+| `ken_burns` | Movimiento lento en un clip, sobre todo en fotos: acercarse o alejarse de un punto (`zoom_in`, `zoom_out`) o recorrerla (`pan_left`, `pan_right`), con *Tamaño, posición y rotación*. |
+| `picture_in_picture` | Imagen dentro de imagen: el clip se ve pequeño en una esquina (o en el centro) sobre el vídeo de debajo, por ejemplo la cara sobre una grabación de pantalla. Avisa si no hay nada debajo. |
 | `adjust_color` | Corrige o da estilo al color de un clip o de todo el vídeo (`whole_video`): brillo, contraste y saturación (de −100 a 100; saturación −100 es blanco y negro), temperatura en Kelvin (6500 neutro; menos calienta la imagen, más la enfría) y una LUT 3D (`.cube`). Usa los filtros de Shotcut (*Brillo*, *Contraste*, *Saturación*, *Balance de blancos* y *LUT (3D)*): llamarla otra vez cambia los mismos y se pueden ajustar en *Filtros*. |
 
 ### Estilos de texto
@@ -250,7 +252,7 @@ Para Claude Desktop, sube la carpeta `ai/plugin/skills/editor-video` como Skill 
 
 El panel **Coproducer** (el chat del Shotcut oficial) edita también el vídeo, sin Claude Desktop ni ningún otro programa:
 
-- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **50 herramientas** de Shotcut AI y las 4 del servidor oficial.
+- **Claude (Anthropic)**, el proveedor por defecto: usa la API de Mensajes (`claude-opus-5-5` por defecto; también `claude-sonnet-5-5` y `claude-haiku-5-5`), con *streaming*. Recibe las **52 herramientas** de Shotcut AI y las 4 del servidor oficial.
   - Las herramientas se ejecutan **dentro de la app** con el mismo código que el servidor MCP (no hace falta que el servidor esté activado).
   - Cada cambio es un paso «IA: …» que aparece en el chat y en *Lo que cambió la IA*.
 - **Análisis de medios:** con Claude, el panel arranca también `shotcut-analysis` (silencios, transcripción, escenas, sonoridad…) y le da sus 12 herramientas (`get_jobs` se llama allí `analysis_get_jobs`), así que *«quita los silencios»* funciona sin otro programa.
@@ -270,7 +272,7 @@ Desde la sincronización con el Shotcut oficial (diciembre de 2026) la app tiene
 | | Shotcut AI (este documento) | Shotcut oficial (*Coproducer*) |
 |---|---|---|
 | Dirección | `http://127.0.0.1:9999/mcp`, puerto fijo | `http://127.0.0.1:<puerto>/mcp`; el puerto cambia en cada arranque. *Ayuda > Copiar el punto de acceso MCP* lo copia |
-| Herramientas | Las 50 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
+| Herramientas | Las 52 de arriba, que **editan** el proyecto y exportan, cada una un paso «IA: …» deshacible | 4 de **solo lectura**: `shotcut_project_inspect`, `shotcut_timeline_summary`, `shotcut_forum_search` y `shotcut_documentation_search` |
 | Para qué | Claude Desktop, Claude Code, OpenCode, Antigravity (*Conectar con Claude*) | El panel *Chat con IA* (*Ayuda > Chat con IA*), con un modelo local (`llama-server`) o una API compatible con OpenAI |
 
 Para que una IA edite, conecta la de Shotcut AI. La oficial sirve para preguntar dudas sobre Shotcut desde el propio chat.

@@ -306,9 +306,13 @@ Los puntos 3.6 y 3.8 de la hoja de ruta.
   - Escribe fotogramas clave en el *Tamaño, posición y rotación* de cada clip, que se pueden retocar.
 - [x] **Arreglo importante:** desde la Etapa 6, la copia vertical **exportada** no llenaba el cuadro. Con `fill=0`, MLT deja la imagen en su tamaño original; la vista previa no lo mostraba, que fue con lo que lo comprobé entonces. Ahora el rectángulo cubre el cuadro con `fill=1`.
 - [x] `match_script` (5.4) en `shotcut-analysis`: qué toma va en cada escena del guion, con su razón.
+- [x] `ken_burns`: zoom o paneo lento, sobre todo en fotos.
+- [x] `picture_in_picture`: un clip pequeño en una esquina sobre el de debajo.
+- Las dos completan el punto 3.7 y son 52 herramientas en total.
 - ✅ Verificado en la exportación real:
   - con un vídeo de prueba (una persona que cruza el plano y un corte a otro plano), la versión estática pierde al sujeto y la que sigue lo mantiene en el centro (0,50–0,62 del ancho), también tras el corte;
-  - `match_script` acierta en un guion de 5 escenas (frase dicha, nombre de archivo, descripción) y señala la que no tiene material.
+  - `match_script` acierta en un guion de 5 escenas (frase dicha, nombre de archivo, descripción) y señala la que no tiene material;
+  - en la exportación, la imagen dentro de imagen sale en la esquina y el Ken Burns acerca la foto ×1,4 hacia el punto pedido.
 
 ### Siempre, en paralelo
 

@@ -1678,6 +1678,37 @@ QString followSubject(const QString &resource,
     return keyframes.join(QLatin1Char(';'));
 }
 
+/// Puts \a rect (Shotcut's "x%/y%:w%xh%", keyframes allowed) in the Size, Position & Rotate
+/// filter of a clip, adding the filter when the clip has none. The picture keeps its shape
+/// inside the rectangle (fill). Returns the filter's row, or -1 with error.
+int setClipFrame(int track, int clip, const QString &rect, QString &error)
+{
+    const QJsonObject parameters{{"transition.rect", rect},
+                                 {"transition.fill", 1},
+                                 {"transition.distort", 0},
+                                 {"transition.valign", "middle"},
+                                 {"transition.halign", "center"}};
+    int row = clipFilterRow(track, clip, QStringLiteral("affineSizePosition"));
+    if (row < 0)
+        return addClipFilter(track, clip, QStringLiteral("affineSizePosition"), parameters, error);
+    selectFilter(row);
+    QmlFilter *filter = filters()->currentFilter();
+    if (!filter || !filter->service().is_valid()) {
+        error = QStringLiteral("Could not edit the Size, Position & Rotate filter.");
+        return -1;
+    }
+    if (!setFilterParameters(filter, filters()->attachedModel()->name(row), parameters, error))
+        return -1;
+    return row;
+}
+
+/// A rectangle in percent of the frame, as Shotcut writes it.
+QString percentRect(double x, double y, double width, double height)
+{
+    auto number = [](double value) { return QString::number(round3(value), 'f', 3); };
+    return QStringLiteral("%1%/%2%:%3%x%4%").arg(number(x), number(y), number(width), number(height));
+}
+
 EditPlan::Context planContext()
 {
     EditPlan::Context context;
@@ -3449,6 +3480,146 @@ void AiTools::registerTools(Mcp::Server &server)
             });
         });
 
+    schemas << clipSchema(R"json(
+                  "effect": {"type": "string", "enum": ["zoom_in", "zoom_out", "pan_left", "pan_right"],
+                    "description": "zoom_in (default) moves slowly closer, zoom_out away; pan_left and pan_right slide across the picture."},
+                  "amount": {"type": "number", "minimum": 0.05, "maximum": 0.5,
+                    "description": "How much closer, as a fraction of the frame (default 0.15)."},
+                  "focus_x": {"type": "number", "minimum": 0, "maximum": 1,
+                    "description": "Where to zoom: 0 left, 0.5 middle (default), 1 right."},
+                  "focus_y": {"type": "number", "minimum": 0, "maximum": 1,
+                    "description": "Where to zoom: 0 top, 0.5 middle (default), 1 bottom."})json");
+    add("ken_burns",
+        "Ken Burns",
+        "Gives a timeline clip, usually a photo, a slow movement from its first to its last "
+        "frame: zoom in or out toward a point, or a pan across it. Uses the clip's Size, "
+        "Position & Rotate filter (replacing its framing), so it can be adjusted later.",
+        schemas.last().constData(),
+        editing(true),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Ken Burns"), [&]() {
+                int track = -1, clip = -1;
+                QString error;
+                if (!resolveClip(arguments, track, clip, error))
+                    return failure(error);
+                if (timeline()->isTrackLocked(track))
+                    return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
+                if (multitrack()->index(track).data(MultitrackModel::IsAudioRole).toBool())
+                    return failure(QStringLiteral("%1 is an audio track.").arg(trackCode(track)));
+                const auto effect = arguments.value("effect").toString(QStringLiteral("zoom_in"));
+                const double amount = arguments.value("amount").toDouble(0.15);
+                const double focusX = arguments.value("focus_x").toDouble(0.5);
+                const double focusY = arguments.value("focus_y").toDouble(0.5);
+                // A frame zoomed by \a zoom (1 + amount) toward the focus, still covering it.
+                auto zoomed = [&](double zoom, double x, double y) {
+                    const double size = 100.0 * zoom;
+                    return percentRect(qBound(100.0 - size, 50.0 - x * size, 0.0),
+                                       qBound(100.0 - size, 50.0 - y * size, 0.0),
+                                       size,
+                                       size);
+                };
+                const auto whole = percentRect(0, 0, 100, 100);
+                const auto close = zoomed(1.0 + amount, focusX, focusY);
+                QString from, to;
+                if (effect == QLatin1String("zoom_in")) {
+                    from = whole;
+                    to = close;
+                } else if (effect == QLatin1String("zoom_out")) {
+                    from = close;
+                    to = whole;
+                } else if (effect == QLatin1String("pan_left")
+                           || effect == QLatin1String("pan_right")) {
+                    const auto left = zoomed(1.0 + amount, 0.0, focusY);
+                    const auto right = zoomed(1.0 + amount, 1.0, focusY);
+                    // The view moves right: the picture slides left.
+                    from = effect == QLatin1String("pan_right") ? left : right;
+                    to = effect == QLatin1String("pan_right") ? right : left;
+                } else {
+                    return failure(QStringLiteral("effect: use zoom_in, zoom_out, pan_left or "
+                                                  "pan_right."));
+                }
+                showProjectInPlayer();
+                const int row
+                    = setClipFrame(track, clip, QStringLiteral("0=%1;-1=%2").arg(from, to), error);
+                if (row < 0)
+                    return failure(error);
+                return Mcp::ToolResult::success(QJsonObject{{"track", track},
+                                                            {"clip", clipJson(track, clip)},
+                                                            {"filter", filterJson(row)}});
+            });
+        });
+
+    schemas << clipSchema(R"json(
+                  "corner": {"type": "string", "enum": ["top_left", "top_right", "bottom_left", "bottom_right", "center"],
+                    "description": "Where the small picture goes (default bottom_right)."},
+                  "size": {"type": "number", "minimum": 0.1, "maximum": 0.8,
+                    "description": "Its width as a fraction of the frame (default 0.33)."},
+                  "margin": {"type": "number", "minimum": 0, "maximum": 0.2,
+                    "description": "Space to the edges as a fraction of the frame (default 0.04)."})json");
+    add("picture_in_picture",
+        "Picture in picture",
+        "Makes a timeline clip a small picture over the video below it, in a corner (for "
+        "example a face cam over a screen recording). The clip should be on a video track "
+        "above another clip; add_track and move_clip put it there. Uses its Size, Position & "
+        "Rotate filter.",
+        schemas.last().constData(),
+        editing(true),
+        [this](const QJsonObject &arguments) {
+            return edit(tr("Picture in picture"), [&]() {
+                int track = -1, clip = -1;
+                QString error;
+                if (!resolveClip(arguments, track, clip, error))
+                    return failure(error);
+                if (timeline()->isTrackLocked(track))
+                    return failure(QStringLiteral("Track %1 is locked.").arg(trackCode(track)));
+                if (multitrack()->index(track).data(MultitrackModel::IsAudioRole).toBool())
+                    return failure(QStringLiteral("%1 is an audio track.").arg(trackCode(track)));
+                const auto corner = arguments.value("corner").toString(
+                    QStringLiteral("bottom_right"));
+                const double size = 100.0 * arguments.value("size").toDouble(1.0 / 3.0);
+                const double margin = 100.0 * arguments.value("margin").toDouble(0.04);
+                double x = 100.0 - size - margin, y = 100.0 - size - margin;
+                if (corner.startsWith(QLatin1String("top")))
+                    y = margin;
+                if (corner.endsWith(QLatin1String("left")))
+                    x = margin;
+                if (corner == QLatin1String("center"))
+                    x = y = (100.0 - size) / 2.0;
+                else if (!QStringList{"top_left", "top_right", "bottom_left", "bottom_right"}
+                              .contains(corner))
+                    return failure(QStringLiteral("corner: use top_left, top_right, bottom_left, "
+                                                  "bottom_right or center."));
+                showProjectInPlayer();
+                const int row = setClipFrame(track, clip, percentRect(x, y, size, size), error);
+                if (row < 0)
+                    return failure(error);
+                QJsonObject result{{"track", track},
+                                   {"clip", clipJson(track, clip)},
+                                   {"filter", filterJson(row)}};
+                // Is there a picture under it?
+                const auto index = clipModelIndex(track, clip);
+                const int start = index.data(MultitrackModel::StartRole).toInt();
+                bool below = false;
+                for (int other = track + 1; other < trackCount() && !below; ++other) {
+                    if (multitrack()->index(other).data(MultitrackModel::IsAudioRole).toBool())
+                        continue;
+                    if (start
+                        >= multitrack()->index(other).data(MultitrackModel::DurationRole).toInt())
+                        continue;
+                    const int under = multitrack()->clipIndex(other, start);
+                    below = under >= 0 && under < clipCountOf(other)
+                            && !clipModelIndex(other, under)
+                                    .data(MultitrackModel::IsBlankRole)
+                                    .toBool();
+                }
+                if (!below)
+                    result["note"] = QStringLiteral(
+                        "Nothing is under this clip, so black fills the rest of the frame: put "
+                        "it on a video track above another clip (add_track, move_clip).");
+                return Mcp::ToolResult::success(result);
+            });
+        });
+
     add("add_track",
         "Add track",
         "Adds a video track (above the others) or an audio track (below the others).",
@@ -4822,7 +4993,8 @@ QString AiTools::instructions()
         "review_timeline and look at it with render_preview. add_subtitles burns in "
         "subtitles with a style (classic, bold, boxed or minimal, like titles) and "
         "reframe_vertical makes a 9:16 copy for reels (follow: true keeps each subject in the "
-        "frame). set_clip_speed gives a clip slow "
+        "frame); ken_burns moves slowly over a photo and picture_in_picture puts a clip in a "
+        "corner over another. set_clip_speed gives a clip slow "
         "motion or plays it faster, speed_ramp changes its speed gradually, and adjust_color "
         "corrects or grades the color of a clip or of the whole video (a plan has speed and "
         "grade for each clip too).\n\n"

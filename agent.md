@@ -717,17 +717,22 @@
     - la mejor toma de cada escena no se repite;
     - las escenas sin material salen en `unmatched`, con qué hacer;
     - `speech` transcribe lo que falte.
+  - **`ken_burns` y `picture_in_picture`** (completan 3.7; 52 herramientas):
+    - `setClipFrame()` pone el rectángulo de *Tamaño, posición y rotación* en porcentajes, como Shotcut (`0=…;-1=…`), con `fill=1`;
+    - Ken Burns: `zoom_in`, `zoom_out`, `pan_left` y `pan_right`, con `amount` y un punto de foco, sin dejar bordes;
+    - imagen dentro de imagen: esquina, tamaño y margen; avisa si no hay nada debajo;
+    - verificados en la exportación;
+    - traducidos ("Efecto Ken Burns", "Imagen dentro de imagen").
   - **Pruebas:**
     - `test_framing.cpp`, 5 casos;
     - `test_stage8_follow_match_verification.py`, 6 casos, con `match_script` real sobre transcripciones en caché;
     - `live_analysis_smoke.py` con `match_script`.
     - Verificado exportando: con `follow`, el sujeto va del 0,50 al 0,62 del ancho y sigue centrado tras el corte; la versión estática lo pierde.
   - **Pendiente:**
-    - Ken Burns y la imagen dentro de imagen (3.7);
     - generar recursos (5.5, opcional);
     - 6.4 con otras IAs;
     - `run_ai_evals.py` con una clave real (Fox).
-  - `ctest` 13/13. `--fast`: **914/914 (exit 0)**. clang-format-14 limpio.
+  - `ctest` 13/13. `--fast`: **916/916 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -755,7 +760,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 914 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 916 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

@@ -40,6 +40,8 @@ REQUIRED_TOOLS = {
     "render_preview", "review_timeline", "add_subtitles", "reframe_vertical",
     # Stage 7: speed and color.
     "set_clip_speed", "speed_ramp", "adjust_color",
+    # Stage 8: framing.
+    "ken_burns", "picture_in_picture",
 }
 
 
@@ -390,6 +392,16 @@ def speed_color_checks(client, media):
     check(ids == ["frei0r.saturat0r", "frei0r.colgate"]
           and float(color["filters"][0]["parameters"]["0"]) == 0,
           "adjust_color adds Saturation (black and white) and White Balance")
+    moving, _ = tool(client, "ken_burns", {"track": "V1", "clip": 0, "effect": "zoom_in"})
+    rect = moving["filter"]["parameters"]["transition.rect"]
+    check(rect.startswith("0=0.000%/0.000%:100.000%x100.000%;") and "115.000%" in rect,
+          "ken_burns keys a slow zoom in Size, Position & Rotate")
+    small, _ = tool(client, "picture_in_picture", {"track": "V1", "clip": 1, "corner": "top_left"})
+    check("Nothing is under" in small.get("note", "")
+          and small["filter"]["parameters"]["transition.fill"] == "1",
+          "picture_in_picture frames the clip and warns that nothing is under it")
+    tool(client, "undo")
+    tool(client, "undo")
     graded, _ = tool(client, "adjust_color", {"whole_video": True, "brightness": 10})
     check(graded.get("whole_video") and graded["filters"][0]["id"] == "brightness",
           "adjust_color can grade the whole video")

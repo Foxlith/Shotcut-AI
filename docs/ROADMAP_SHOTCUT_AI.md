@@ -232,7 +232,7 @@ usa.
 - [x] **3.5** **Audio:** volumen por clip y por pista, *ducking* (bajar la música cuando hay voz) y
       normalización a −14 LUFS para redes.
 - [x] **3.6** **Velocidad:** cámara lenta, acelerado y rampa de velocidad.
-- [ ] **3.7** **Encuadre y reencuadre:** convertir 16:9 a 9:16 siguiendo al sujeto, zoom/*Ken Burns*,
+- [x] **3.7** **Encuadre y reencuadre:** convertir 16:9 a 9:16 siguiendo al sujeto, zoom/*Ken Burns*,
       imagen dentro de imagen.
 - [x] **3.8** **Color:** LUTs y ajustes básicos (exposición, contraste, saturación, temperatura).
 - [x] **3.9** **Marcadores** en la línea de tiempo, para que la IA y el usuario anoten momentos.
@@ -250,7 +250,7 @@ usa.
 
 - **Hecho en la Etapa 6 (dic. 2026):**
   - 3.4 y 4.x: `add_subtitles`, `render_preview` (hoja de contactos, y borrador con `export_video draft`) y `review_timeline` (negros, cortes de un instante, textos cortos o a la vez, audio y final, más una lista de comprobación);
-  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada. En la Etapa 8, con `follow`, el encuadre sigue al sujeto de cada plano. Quedan pendientes el Ken Burns y la imagen dentro de imagen.
+  - 3.7, en parte: `reframe_vertical` hace la copia 9:16 centrada. En la Etapa 8, con `follow`, el encuadre sigue al sujeto de cada plano; `ken_burns` y `picture_in_picture` completan el punto.
 - **Hecho en la Etapa 7 (dic. 2026):**
   - 3.6: `set_clip_speed` (de 0,1x a 20x, como el campo *Velocidad* de Shotcut) y `speed_ramp` (tramos cortos con velocidades graduales; funciona con cualquier vídeo, a diferencia de *Time Remap*, que no admite archivos con B-frames). Los clips del EditPlan aceptan `speed` y `keep_pitch`, y `export_edit_plan` los devuelve.
   - 3.8: `adjust_color` (brillo, contraste, saturación, temperatura y LUT 3D, en un clip o en todo el vídeo) con los filtros de Shotcut; en el EditPlan, `grade`. El brillo hace de exposición.

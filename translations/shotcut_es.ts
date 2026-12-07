@@ -602,6 +602,14 @@ Se copiaron los comandos para que puedas ejecutarlos en una terminal.</translati
         <source>Adjust color</source>
         <translation>Ajustar el color</translation>
     </message>
+    <message>
+        <source>Ken Burns</source>
+        <translation>Efecto Ken Burns</translation>
+    </message>
+    <message>
+        <source>Picture in picture</source>
+        <translation>Imagen dentro de imagen</translation>
+    </message>
 </context>
 <context>
     <name>AlignAudioDialog</name>
