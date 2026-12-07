@@ -15,6 +15,9 @@ docs/ROADMAP_SHOTCUT_AI.md.
       its own size, which the preview did not show)
 - K1: ken_burns (a slow zoom or pan) and picture_in_picture (a small picture in a corner) set
       the clip's Size, Position & Rotate filter in percent, as Shotcut writes it
+- G1: shotcut-generate (roadmap 5.5), a separate MCP server: voice-overs with the voices of
+      the computer and royalty-free background music, installed and configured next to
+      shotcut-analysis, checked on Windows with its own voices
 - M1: match_script in shotcut-analysis: takes per scene from transcripts, names and the
       descriptions given, each best take used once, with the reason
 """
@@ -131,6 +134,56 @@ class TestK1KenBurnsAndPictureInPicture(unittest.TestCase):
         self.assertIn("<source>Picture in picture</source>\n        "
                       "<translation>Imagen dentro de imagen</translation>", spanish)
         self.assertIn("- [x] **3.7**", read(PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"))
+
+
+class TestG1Generators(unittest.TestCase):
+    def test_server(self):
+        source = read(PROJECT_ROOT / "scripts" / "shotcut_generate.py")
+        for name in ("check_setup", "list_voices", "voice_over", "background_music"):
+            self.assertIn('tool("%s",' % name, source)
+        # The text and the voice reach PowerShell in environment variables, not in the script.
+        self.assertIn("[IO.File]::ReadAllText($env:SC_TEXT", source)
+        self.assertNotIn(".format(text", source)
+        self.assertIn("def free_name(folder, name, suffix):", source)
+        imports = re.findall(r"^(?:import|from) (\w+)", source, re.M)
+        self.assertEqual(sorted(set(imports)), sorted({"array", "json", "math", "os", "shutil",
+                                                       "subprocess", "sys", "tempfile",
+                                                       "threading", "wave", "pathlib"}))
+
+    def test_music_and_never_overwriting(self):
+        sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+        import shotcut_generate as generate
+        import wave
+        with tempfile.TemporaryDirectory(prefix="stage8-music-") as folder:
+            first = generate.background_music("calm", 4, folder, None)
+            second = generate.background_music("calm", 4, folder, None)
+            self.assertNotEqual(first["file"], second["file"])
+            with wave.open(first["file"], "rb") as audio:
+                self.assertEqual(audio.getnframes(), 4 * generate.RATE)
+                frames = audio.readframes(audio.getnframes())
+            # A fade in: the first sample is silent.
+            self.assertEqual(frames[:2], b"\x00\x00")
+            message, error = generate.call_tool("background_music",
+                                                {"mood": "calm", "seconds": 4,
+                                                 "folder": "relative"})
+            self.assertTrue(error)
+            self.assertIn("absolute", message)
+
+    def test_installed_configured_and_checked(self):
+        cmake = read(SRC / "CMakeLists.txt")
+        self.assertEqual(cmake.count("${CMAKE_SOURCE_DIR}/scripts/shotcut_generate.py"), 3)
+        protocol = read(SRC / "ai" / "mcpprotocol.cpp")
+        self.assertIn('QStringLiteral("shotcut_generate.py")', protocol)
+        self.assertEqual(protocol.count("generatorsPath(analysisPath)"), 6)
+        self.assertIn("Mcp::generatorsPath(analysis)", read(SRC / "docks" / "aiassistantdock.cpp"))
+        self.assertIn('QCOMPARE(Mcp::generatorsPath(analysis), generators);',
+                      read(PROJECT_ROOT / "tests" / "test_mcp_protocol.cpp"))
+        windows = read(PROJECT_ROOT / ".github" / "workflows" / "build-windows-shotcut-ai.yml")
+        self.assertIn("tests\\live_generate_smoke.py", windows)
+        self.assertIn("--require-voice", windows)
+        linux = read(PROJECT_ROOT / ".github" / "workflows" / "check-linux-build.yml")
+        self.assertIn("tests/live_generate_smoke.py", linux)
+        self.assertIn("- [x] **5.5**", read(PROJECT_ROOT / "docs" / "ROADMAP_SHOTCUT_AI.md"))
 
 
 class TestM1MatchScript(unittest.TestCase):

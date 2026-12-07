@@ -267,7 +267,7 @@ usa.
       tipografía, subtítulos y tratamiento de audio.
 - [x] **5.4** **Asignación de escenas a material:** a partir del guion, buscar en el índice (Fase 1.8)
       los clips que mejor encajan con cada escena, usando transcripción y descripciones visuales.
-- [ ] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
+- [x] **5.5** (Opcional) **Generación de recursos** cuando falte material: voz en off (TTS), música,
       imágenes o vídeo generados. Cada generador como un MCP aparte y sustituible.
 - [x] **5.6** Empaquetar todo como **plugin de Claude Code** (MCP + Skill + estilos) instalable con un
       comando.
@@ -275,7 +275,10 @@ usa.
 - **Hecho:**
   - 5.1 (`ai/plugin/skills/editor-video/brief.md`), 5.2 (Skill), 5.3 (6 estilos en `estilos/`) y 5.6 (plugin `ai/plugin` y `.claude-plugin/marketplace.json`);
   - 5.4 en la Etapa 8: `match_script` en `shotcut-analysis`. Para cada escena del guion, propone tomas por lo que se dice (transcripciones), por los nombres de archivos y carpetas, y por las descripciones visuales que dé la IA tras mirar las hojas de miniaturas. Cada toma se usa una vez y lleva su razón.
-- Pendiente: 5.5 (opcional).
+  - 5.5 en la Etapa 8: `shotcut-generate`, un servidor MCP aparte y sustituible.
+    - `voice_over` lee un texto con las voces del propio ordenador, sin Internet: la voz de Windows, `say` en macOS o `espeak-ng` en Linux.
+    - `background_music` crea música de fondo libre de derechos (tranquila, animada o tensa) de la duración pedida.
+    - Las imágenes y el vídeo generados quedan para un generador externo que se pueda conectar igual.
 
 ### Fase 6 — Calidad y evaluación
 

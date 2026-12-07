@@ -309,6 +309,11 @@ Los puntos 3.6 y 3.8 de la hoja de ruta.
 - [x] `ken_burns`: zoom o paneo lento, sobre todo en fotos.
 - [x] `picture_in_picture`: un clip pequeño en una esquina sobre el de debajo.
 - Las dos completan el punto 3.7 y son 52 herramientas en total.
+- [x] `shotcut-generate` (5.5): un servidor MCP aparte y sustituible.
+  - `voice_over` usa las voces del ordenador, sin Internet.
+  - `background_music` crea música libre de derechos.
+  - Se instala y se configura con los demás.
+  - El CI de Windows lo comprueba con la voz real de Windows.
 - ✅ Verificado en la exportación real:
   - con un vídeo de prueba (una persona que cruza el plano y un corte a otro plano), la versión estática pierde al sujeto y la que sigue lo mantiene en el centro (0,50–0,62 del ancho), también tras el corte;
   - `match_script` acierta en un guion de 5 escenas (frase dicha, nombre de archivo, descripción) y señala la que no tiene material;

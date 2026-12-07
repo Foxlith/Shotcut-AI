@@ -72,6 +72,18 @@ Si no se indica modelo, `transcribe` usa el elegido en *Speech to Text* o el mej
 | `get_jobs` | Estado y progreso de los trabajos largos y, para uno, su resultado. |
 | `cancel_job` | Detiene un trabajo en marcha. |
 
+## Generadores (`shotcut-generate`)
+
+Cuando falta material, un segundo servidor, que se puede sustituir por otro, lo crea **en el propio ordenador**. Se instala y se configura junto a este; *Conectar con Claude* lo añade.
+
+| Herramienta del generador | Qué hace |
+|---|---|
+| voice_over | Lee un texto en voz alta y guarda un WAV.<br>Usa las voces del ordenador: la voz de Windows, `say` en macOS o `espeak-ng` en Linux.<br>*Notas → Texto a voz* (Kokoro) suena mejor, pero necesita Docker. |
+| background_music | Música de fondo libre de derechos, `calm`, `upbeat` o `tense`, de la duración que haga falta y con fundidos.<br>Es sencilla: sirve para un borrador o cuando no hay otra. |
+| list_voices | Las voces instaladas y su idioma. |
+
+Los archivos se guardan en la carpeta indicada (la del proyecto) y nunca se sobrescriben: se añade un número.
+
 ## Cómo trabaja
 
 - **Tiempos:** en segundos desde el inicio del archivo. Son los mismos que los puntos de entrada y salida (`in`/`out`) de un clip en Shotcut AI, así que un corte de escena en 4,4 s se usa directamente para recortar el clip.

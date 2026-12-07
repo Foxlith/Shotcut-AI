@@ -507,6 +507,11 @@ void AiAssistantDock::connectClaudeCode()
         servers.append(
             {QStringLiteral("shotcut-analysis"),
              {QStringLiteral("shotcut-analysis"), AIAgentServer::pythonPath(), analysis}});
+    const auto generators = Mcp::generatorsPath(analysis);
+    if (!generators.isEmpty() && QFileInfo::exists(generators))
+        servers.append(
+            {QStringLiteral("shotcut-generate"),
+             {QStringLiteral("shotcut-generate"), AIAgentServer::pythonPath(), generators}});
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QStringList failures;
     for (const auto &server : servers) {

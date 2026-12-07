@@ -8,7 +8,8 @@ leaves the computer; only the Whisper models are downloaded once (download_model
 
 Tools: check_setup, probe_media, describe_clip, detect_scenes, contact_sheet,
 analyze_audio (loudness, silences, tempo and beats), transcribe (words and phrases with
-times), analyze_folder, download_model, get_jobs and cancel_job. Long work runs as a job:
+times), analyze_folder, match_script (takes for the scenes of a script), download_model,
+get_jobs and cancel_job. Long work runs as a job:
 a call waits up to "wait" seconds and otherwise answers with the job id, and the result is
 cached, so calling the tool again later returns it at once.
 

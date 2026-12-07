@@ -406,7 +406,8 @@ class TestPhase10Windows(unittest.TestCase):
         ci = read(WINDOWS_CI)
         self.assertIn("python-$version-embed-amd64.zip", ci)
         self.assertIn("Expand-Archive python-embed.zip -DestinationPath dist\\Shotcut-AI\\python", ci)
-        self.assertEqual(ci.count("--python dist\\Shotcut-AI\\python\\python.exe"), 2)
+        # The bridge, the media analysis and (roadmap 5.5) the generators run with it.
+        self.assertEqual(ci.count("--python dist\\Shotcut-AI\\python\\python.exe"), 3)
         self.assertIn('Get-Item "dist\\Shotcut-AI\\Shotcut AI.exe"', ci)
         self.assertIn('& $iscc /Qp "/DAppVersion=$env:VERSION" packaging\\windows\\shotcut-ai.iss', ci)
         self.assertIn('"/TASKS=desktopicon"', ci)
@@ -415,7 +416,7 @@ class TestPhase10Windows(unittest.TestCase):
                       ci)
         self.assertIn("name: Shotcut-AI-Setup", ci)
         self.assertIn("path: dist/Shotcut-AI-Setup.exe", ci)
-        for smoke in (LIVE_SMOKE, ANALYSIS_SMOKE):
+        for smoke in (LIVE_SMOKE, ANALYSIS_SMOKE, LIVE_SMOKE.parent / "live_generate_smoke.py"):
             self.assertIn('parser.add_argument("--python"', read(smoke))
 
 

@@ -723,16 +723,24 @@
     - imagen dentro de imagen: esquina, tamaño y margen; avisa si no hay nada debajo;
     - verificados en la exportación;
     - traducidos ("Efecto Ken Burns", "Imagen dentro de imagen").
+  - **`shotcut-generate` (5.5; `scripts/shotcut_generate.py`, nuevo):**
+    - servidor MCP aparte y sustituible, solo con la biblioteca estándar;
+    - `voice_over`: voces del ordenador (SAPI con PowerShell en Windows, con el texto y la voz por variables de entorno y no dentro del script; `say` en macOS; `espeak-ng` en Linux; `SHOTCUT_TTS` para otro motor);
+    - `background_music`: `calm`, `upbeat` o `tense`, sintetizada en Python (un bucle de 4 compases repetido, con fundidos). 30 s tardan 0,7 s. `analyze_audio` mide la animada a 112,1 BPM con confianza 1,0;
+    - `list_voices` y `check_setup`; nunca sobrescribe;
+    - se instala en `share/shotcut/mcp`, va en las configuraciones de los 4 clientes (`Mcp::generatorsPath`) y *Conectar con Claude* lo añade;
+    - `tests/live_generate_smoke.py`: en el CI de Windows con la voz real (`--require-voice`) y en Linux con `tests/media/fake_tts.py`;
+    - el chat de la app aún no lo arranca (solo el análisis).
   - **Pruebas:**
     - `test_framing.cpp`, 5 casos;
     - `test_stage8_follow_match_verification.py`, 6 casos, con `match_script` real sobre transcripciones en caché;
     - `live_analysis_smoke.py` con `match_script`.
     - Verificado exportando: con `follow`, el sujeto va del 0,50 al 0,62 del ancho y sigue centrado tras el corte; la versión estática lo pierde.
   - **Pendiente:**
-    - generar recursos (5.5, opcional);
+    - generadores en el chat de la app;
     - 6.4 con otras IAs;
     - `run_ai_evals.py` con una clave real (Fox).
-  - `ctest` 13/13. `--fast`: **916/916 (exit 0)**. clang-format-14 limpio.
+  - `ctest` 13/13. `--fast`: **919/919 (exit 0)**. clang-format-14 limpio.
 
 ---
 
@@ -760,7 +768,7 @@
 
 ## 🛠️ Reglas y Directrices para Agentes de IA
 
-1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 916 tests en verde (`python tests/run_e2e_tests.py --fast`).
+1. **Invarianza de Pruebas:** Cualquier cambio debe mantener los 919 tests en verde (`python tests/run_e2e_tests.py --fast`).
 2. **Consistencia Visual:** Usar siempre los tokens de diseño Grafito (Acento Naranja `#FF7A45`, fondo `#0B0C0F`, paneles `#15171C`, bordes `#22252D`).
 3. **QML en Tiempo Real:** Las modificaciones en `src/qml/` deben sincronizarse si se prueban en vivo con la instalación local en `C:\Users\Fox\AppData\Local\Programs\Shotcut\share\shotcut\qml\`.
 4. **CI del repositorio:** `check-code-format` (clang-format-14 sobre `src/`) y `Check Linux Build` deben quedar en verde. Formatear con `clang-format-14 -i -style=file <archivo>`; los bloques de QSS en línea van entre `// clang-format off` y `// clang-format on` (clang-format 14 no reconoce texto adicional tras `off`).

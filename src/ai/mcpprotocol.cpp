@@ -714,6 +714,15 @@ QByteArray reasonPhrase(int status)
     }
 }
 
+QString generatorsPath(const QString &analysisPath)
+{
+    const QString analysis = QStringLiteral("shotcut_analysis.py");
+    if (!analysisPath.endsWith(analysis))
+        return QString();
+    return analysisPath.left(analysisPath.size() - analysis.size())
+           + QStringLiteral("shotcut_generate.py");
+}
+
 QString clientConfiguration(Client client,
                             quint16 port,
                             const QString &bridgePath,
@@ -727,12 +736,15 @@ QString clientConfiguration(Client client,
         // For every folder (user scope), not only the current project.
         auto commands
             = QStringLiteral("claude mcp add --scope user --transport http shotcut-ai %1").arg(url);
+        const auto quotedPython = python.contains(QLatin1Char(' '))
+                                      ? QStringLiteral("\"%1\"").arg(python)
+                                      : python;
         if (!analysisPath.isEmpty())
             commands += QStringLiteral("\nclaude mcp add --scope user shotcut-analysis %1 \"%2\"")
-                            .arg(python.contains(QLatin1Char(' '))
-                                     ? QStringLiteral("\"%1\"").arg(python)
-                                     : python,
-                                 analysisPath);
+                            .arg(quotedPython, analysisPath);
+        if (!generatorsPath(analysisPath).isEmpty())
+            commands += QStringLiteral("\nclaude mcp add --scope user shotcut-generate %1 \"%2\"")
+                            .arg(quotedPython, generatorsPath(analysisPath));
         return commands;
     }
     case Client::OpenCode: {
@@ -743,6 +755,11 @@ QString clientConfiguration(Client client,
             servers["shotcut-analysis"] = QJsonObject{{"type", "local"},
                                                       {"command", QJsonArray{python, analysisPath}},
                                                       {"enabled", true}};
+        if (!generatorsPath(analysisPath).isEmpty())
+            servers["shotcut-generate"]
+                = QJsonObject{{"type", "local"},
+                              {"command", QJsonArray{python, generatorsPath(analysisPath)}},
+                              {"enabled", true}};
         config = QJsonObject{{"$schema", "https://opencode.ai/config.json"}, {"mcp", servers}};
         break;
     }
@@ -769,6 +786,9 @@ QJsonObject stdioServers(quint16 port,
     if (!analysisPath.isEmpty())
         servers["shotcut-analysis"] = QJsonObject{{"command", python},
                                                   {"args", QJsonArray{analysisPath}}};
+    if (!generatorsPath(analysisPath).isEmpty())
+        servers["shotcut-generate"]
+            = QJsonObject{{"command", python}, {"args", QJsonArray{generatorsPath(analysisPath)}}};
     return servers;
 }
 

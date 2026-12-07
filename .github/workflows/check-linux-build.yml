@@ -80,6 +80,9 @@ jobs:
           done
           python3 tests/live_mcp_smoke.py --media "$PWD/samples/scenes.mp4" \
             --bridge install/share/shotcut/mcp/shotcut_mcp_bridge.py
+          # Roadmap 5.5: the generators (a stand-in voice: the runner has none).
+          python3 tests/live_generate_smoke.py \
+            --server install/share/shotcut/mcp/shotcut_generate.py --fake-voice
           # Stage 4.5: five edit-plan evals, each as one EditPlan and clip by clip.
           python3 scripts/run_edit_plan_evals.py --make-media "$PWD/evals-media" \
             --report evals-report.json

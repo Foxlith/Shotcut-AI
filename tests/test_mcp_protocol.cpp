@@ -334,10 +334,19 @@ private slots:
         QCOMPARE(Mcp::clientConfiguration(Mcp::Client::ClaudeCode, 9999, "", "", "python"),
                  QString("claude mcp add --scope user --transport http shotcut-ai "
                          "http://127.0.0.1:9999/mcp"));
-        QCOMPARE(Mcp::clientConfiguration(Mcp::Client::ClaudeCode, 9999, bridge, analysis, "python")
-                     .split('\n')
-                     .last(),
+        const QString generators = "C:\\Program Files\\Shotcut AI\\share\\shotcut\\mcp\\"
+                                   "shotcut_generate.py";
+        QCOMPARE(Mcp::generatorsPath(analysis), generators);
+        QCOMPARE(Mcp::generatorsPath(""), QString());
+        const auto commands
+            = Mcp::clientConfiguration(Mcp::Client::ClaudeCode, 9999, bridge, analysis, "python")
+                  .split('\n');
+        QCOMPARE(commands.size(), 3);
+        QCOMPARE(commands.at(1),
                  "claude mcp add --scope user shotcut-analysis python \"" + analysis + "\"");
+        // Roadmap 5.5: the generators, next to the analysis server.
+        QCOMPARE(commands.at(2),
+                 "claude mcp add --scope user shotcut-generate python \"" + generators + "\"");
 
         auto config = parse(
             Mcp::clientConfiguration(Mcp::Client::OpenCode, 9999, "", analysis, "python").toUtf8());
@@ -348,6 +357,8 @@ private slots:
         const auto local = config.value("mcp").toObject().value("shotcut-analysis").toObject();
         QCOMPARE(local.value("type").toString(), QString("local"));
         QCOMPARE(local.value("command").toArray(), QJsonArray({"python", analysis}));
+        QCOMPARE(config.value("mcp").toObject().value("shotcut-generate").toObject().value("command"),
+                 QJsonValue(QJsonArray({"python", generators})));
 
         for (auto client : {Mcp::Client::ClaudeDesktop, Mcp::Client::Antigravity}) {
             config = parse(
@@ -359,6 +370,8 @@ private slots:
             QVERIFY(!stdio.contains("env"));
             QCOMPARE(servers.value("shotcut-analysis").toObject().value("args").toArray().first(),
                      QJsonValue(analysis));
+            QCOMPARE(servers.value("shotcut-generate").toObject().value("args").toArray().first(),
+                     QJsonValue(generators));
         }
         // Without the analysis server installed, only Shotcut AI.
         config = parse(
@@ -416,9 +429,8 @@ private slots:
         QJsonObject received;
         QScopedPointer<Mcp::Server> server(makeServer(&received));
         // Without prompts the capability is not announced.
-        auto result = parse(server->handlePost(request(1, "initialize")).body)
-                          .value("result")
-                          .toObject();
+        auto result
+            = parse(server->handlePost(request(1, "initialize")).body).value("result").toObject();
         QVERIFY(!result.value("capabilities").toObject().contains("prompts"));
 
         Mcp::Prompt prompt;
@@ -434,9 +446,7 @@ private slots:
         server->addPrompt(prompt);
         QCOMPARE(server->promptNames(), QStringList{"make_video"});
 
-        result = parse(server->handlePost(request(2, "initialize")).body)
-                     .value("result")
-                     .toObject();
+        result = parse(server->handlePost(request(2, "initialize")).body).value("result").toObject();
         QVERIFY(result.value("capabilities").toObject().contains("prompts"));
 
         const auto list = parse(server->handlePost(request(3, "prompts/list")).body)
@@ -453,12 +463,13 @@ private slots:
         QCOMPARE(arguments.at(0).toObject().value("required").toBool(), true);
         QCOMPARE(arguments.at(1).toObject().value("required").toBool(), false);
 
-        auto response = parse(server->handlePost(
-                                        request(4,
-                                                "prompts/get",
-                                                {{"name", "make_video"},
-                                                 {"arguments", QJsonObject{{"folder", " D:/trip "}}}}))
-                                  .body);
+        auto response = parse(
+            server
+                ->handlePost(request(4,
+                                     "prompts/get",
+                                     {{"name", "make_video"},
+                                      {"arguments", QJsonObject{{"folder", " D:/trip "}}}}))
+                .body);
         const auto messages = response.value("result").toObject().value("messages").toArray();
         QCOMPARE(messages.size(), 1);
         QCOMPARE(messages.first().toObject().value("role").toString(), QString("user"));
@@ -468,8 +479,7 @@ private slots:
         // A missing required argument and an unknown prompt are errors.
         response = parse(
             server->handlePost(request(5, "prompts/get", {{"name", "make_video"}})).body);
-        QCOMPARE(response.value("error").toObject().value("code").toInt(),
-                 int(Mcp::InvalidParams));
+        QCOMPARE(response.value("error").toObject().value("code").toInt(), int(Mcp::InvalidParams));
         QVERIFY(response.value("error").toObject().value("message").toString().contains("folder"));
         response = parse(server->handlePost(request(6, "prompts/get", {{"name", "nope"}})).body);
         QVERIFY(
@@ -490,10 +500,10 @@ private slots:
         server->handlePost(
             request(1, "initialize", {{"clientInfo", QJsonObject{{"name", "claude-ai"}}}}));
         server->handlePost(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
-        server->handlePost(request(2, "tools/call", {{"name", "seek"},
-                                                     {"arguments", QJsonObject{{"seconds", 1}}}}));
-        QCOMPARE(methods,
-                 QStringList({"initialize", "notifications/initialized", "tools/call"}));
+        server->handlePost(request(2,
+                                   "tools/call",
+                                   {{"name", "seek"}, {"arguments", QJsonObject{{"seconds", 1}}}}));
+        QCOMPARE(methods, QStringList({"initialize", "notifications/initialized", "tools/call"}));
         QCOMPARE(client, QString("claude-ai"));
     }
 
@@ -580,11 +590,12 @@ private slots:
 
     void quotesPythonWithSpaces()
     {
-        const auto commands = Mcp::clientConfiguration(Mcp::Client::ClaudeCode,
-                                                       9999,
-                                                       "b.py",
-                                                       "C:/A/analysis.py",
-                                                       "C:/Program Files/Shotcut AI/python/python.exe");
+        const auto commands
+            = Mcp::clientConfiguration(Mcp::Client::ClaudeCode,
+                                       9999,
+                                       "b.py",
+                                       "C:/A/analysis.py",
+                                       "C:/Program Files/Shotcut AI/python/python.exe");
         QVERIFY(commands.endsWith("shotcut-analysis \"C:/Program Files/Shotcut AI/python/"
                                   "python.exe\" \"C:/A/analysis.py\""));
     }

@@ -202,12 +202,16 @@ enum class Client { ClaudeCode, ClaudeDesktop, OpenCode, Antigravity };
 /// What to paste in the configuration of an AI client: commands for Claude Code, JSON with
 /// the HTTP endpoint for OpenCode, and JSON that starts the stdio bridge with \a python for
 /// Claude Desktop and Antigravity. Each one also starts the media analysis server at
-/// \a analysisPath with \a python, unless it is empty.
+/// \a analysisPath with \a python, unless it is empty, and the generators
+/// (generatorsPath()) next to it.
 QString clientConfiguration(Client client,
                             quint16 port,
                             const QString &bridgePath,
                             const QString &analysisPath,
                             const QString &python);
+/// shotcut_generate.py (voice-overs and music, roadmap 5.5), installed next to the media
+/// analysis server at \a analysisPath.
+QString generatorsPath(const QString &analysisPath);
 /// The "mcpServers" entries of Claude Desktop and Antigravity: the stdio bridge to the
 /// server at \a port and, unless \a analysisPath is empty, the media analysis server.
 QJsonObject stdioServers(quint16 port,

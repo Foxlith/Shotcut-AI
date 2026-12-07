@@ -225,6 +225,9 @@ jobs:
           Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav -OutFile jfk.wav
           & $env:PYTHON tests\live_analysis_smoke.py --server dist\Shotcut-AI\share\shotcut\mcp\shotcut_analysis.py --download-model tiny-q5_1 --speech jfk.wav --expect "ask not what your country can do for you" --python dist\Shotcut-AI\python\python.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Roadmap 5.5: the generators of the zip, with the voices of Windows.
+          & $env:PYTHON tests\live_generate_smoke.py --server dist\Shotcut-AI\share\shotcut\mcp\shotcut_generate.py --python dist\Shotcut-AI\python\python.exe --require-voice
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Screenshot and stop
         if: always()
