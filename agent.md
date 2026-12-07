@@ -657,7 +657,7 @@
     - Con los planes de referencia: **15/15**.
   - **Pruebas:** `live_mcp_smoke.py` añade revisión, hoja de contactos, subtítulos y el rechazo de `reframe_vertical` sin guardar (47 herramientas).
   - **Pendiente:** seguir al sujeto en el 9:16; velocidad (3.6), color (3.8), asignación de escenas (5.4) y generar recursos (5.5); 6.4 con otras IAs; ejecutar `run_ai_evals.py` con una clave real (Fox).
-  - **Para revisar aparte:** al cancelar el diálogo «Hay archivos perdidos» mientras `open_project` de la IA esperaba, la app se cerró (lo provoqué con un proyecto copiado a otra carpeta).
+  - **Visto una vez y no reproducible:** al cancelar el diálogo «Hay archivos perdidos» mientras `open_project` de la IA esperaba, la app se cerró (en un estado enredado de mis pruebas). En una prueba controlada (proyecto con archivos perdidos → *Cancel*) la app sigue abierta y `open_project` responde «Shotcut could not open …».
   - `ctest` 12/12. `--fast`: **896/896 (exit 0)**. clang-format-14 limpio.
 
 ---
