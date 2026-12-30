@@ -125,8 +125,12 @@ public:
     /// and params, for example to show that a client is connected.
     void setObserver(const std::function<void(const QString &, const QJsonObject &)> &observer);
 
-    /// Validates the arguments and calls the tool. Unknown tools and invalid arguments
-    /// give an error result.
+    /// Asked before each tool call: a text means that no tool can run now (for example
+    /// because a dialog is open) and is the error result of the call.
+    void setGuard(const std::function<QString()> &guard);
+
+    /// Validates the arguments and calls the tool. Unknown tools, invalid arguments and
+    /// calls that the guard refuses give an error result.
     ToolResult callTool(const QString &name, const QJsonObject &arguments) const;
 
     struct Reply
@@ -163,6 +167,7 @@ private:
     QHash<QString, int> m_toolIndex;
     QList<Prompt> m_prompts;
     std::function<void(const QString &, const QJsonObject &)> m_observer;
+    std::function<QString()> m_guard;
 };
 
 /// An HTTP/1.1 request, as far as the MCP endpoint needs it.

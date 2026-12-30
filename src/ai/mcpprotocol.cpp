@@ -187,6 +187,11 @@ void Server::setObserver(const std::function<void(const QString &, const QJsonOb
     m_observer = observer;
 }
 
+void Server::setGuard(const std::function<QString()> &guard)
+{
+    m_guard = guard;
+}
+
 ToolResult Server::callTool(const QString &name, const QJsonObject &arguments) const
 {
     const Tool *t = tool(name);
@@ -199,6 +204,9 @@ ToolResult Server::callTool(const QString &name, const QJsonObject &arguments) c
             QStringLiteral("Invalid arguments for %1: %2").arg(name, problem));
     if (!t->handler)
         return ToolResult::failure(QStringLiteral("The tool %1 is not available.").arg(name));
+    const auto refusal = m_guard ? m_guard() : QString();
+    if (!refusal.isEmpty())
+        return ToolResult::failure(refusal);
     return t->handler(arguments);
 }
 

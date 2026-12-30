@@ -97,6 +97,10 @@ public:
     /// After a restart to apply a new language: reopens the project, with its unsaved
     /// changes and the playhead where they were. Returns false after a normal start.
     bool restoreAfterLanguageRestart();
+    /// Startup is over: the first project is open and the AI may use the application.
+    void setStartupFinished() { m_isStarting = false; }
+    bool isStarting() const { return m_isStarting; }
+    bool isClosing() const { return m_isClosing; }
     void setProfile(const QString &profile_name);
     QString fileName() const { return m_currentFile; }
     bool isSourceClipMyProject(QString resource = MLT.resource(), bool withDialog = true);
@@ -272,6 +276,8 @@ private:
     QString m_recoverWithoutAsking;
     /// Restarting for a language: the unsaved changes are kept in the auto-save file.
     bool m_restartKeepsProject{false};
+    bool m_isStarting{true};
+    bool m_isClosing{false};
     void restartForLanguage();
     /// Keeps the project, its unsaved changes and the playhead for a restart that Shotcut
     /// AI does on its own; reason is "language" or "update". False if the person cancels.

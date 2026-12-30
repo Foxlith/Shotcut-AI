@@ -113,6 +113,7 @@ Además, el servidor envía **instrucciones** a la IA. Le dicen que el usuario p
 - **Deshacer:** cada llamada que edita es **un solo paso** llamado *AI: …* en el panel Historial (por ejemplo *AI: Split clip*); Ctrl+Z o la herramienta `undo` lo revierte. Las llamadas que no cambian nada no dejan paso.
 - **Aviso visible:** el visor muestra *AI: … (Ctrl+Z para deshacer)* unos segundos con cada edición, y el paso aparece en *Lo que cambió la IA* del panel *Asistente IA*. Ahí, **Deshacer este paso** vuelve a como estaba antes de ese paso.
 - **Una cosa a la vez:** si una llamada está esperando (por ejemplo, un diálogo abierto), otra llamada responde "busy" en lugar de mezclarse.
+- **Con un diálogo abierto no se edita:** si Shotcut AI espera una respuesta del usuario, está arrancando o se está cerrando, las herramientas no hacen nada y devuelven un error que lo explica (con el título y el texto del diálogo). Conectarse y listar herramientas sigue funcionando.
 - **Errores útiles:** los argumentos incorrectos devuelven un mensaje que la IA puede leer para corregirse (por ejemplo, qué argumentos son válidos o qué pistas existen).
 
 ## Herramientas

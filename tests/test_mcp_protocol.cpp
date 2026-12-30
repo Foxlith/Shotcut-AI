@@ -70,6 +70,33 @@ private:
     }
 
 private slots:
+    void theGuardRefusesToolCalls()
+    {
+        QJsonObject received;
+        QScopedPointer<Mcp::Server> server(makeServer(&received));
+        QString refusal = "A dialog is open.";
+        server->setGuard([&refusal]() { return refusal; });
+
+        // The same check covers direct calls (WebSocket, chat) and MCP requests.
+        const QJsonObject arguments{{"seconds", 1}};
+        QVERIFY(server->callTool("seek", arguments).isError);
+        const auto reply = server->handlePost(
+            request(1, "tools/call", {{"name", "seek"}, {"arguments", arguments}}));
+        const auto result = parse(reply.body).value("result").toObject();
+        QCOMPARE(result.value("isError").toBool(), true);
+        QCOMPARE(result.value("content").toArray().first().toObject().value("text").toString(),
+                 refusal);
+        QVERIFY(received.isEmpty());
+
+        // The client can still connect and list the tools.
+        const auto list = parse(server->handlePost(request(2, "tools/list")).body);
+        QCOMPARE(list.value("result").toObject().value("tools").toArray().size(), 1);
+
+        refusal.clear();
+        QVERIFY(!server->callTool("seek", arguments).isError);
+        QCOMPARE(received.value("seconds").toInt(), 1);
+    }
+
     void initializeNegotiatesTheVersion()
     {
         QJsonObject received;

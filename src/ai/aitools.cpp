@@ -50,6 +50,7 @@
 #include <memory>
 #include <numeric>
 #include <QAction>
+#include <QApplication>
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
@@ -60,12 +61,14 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMessageBox>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QTextDocumentFragment>
 #include <QUndoStack>
 #include <QUuid>
 
@@ -2196,6 +2199,27 @@ AiTools::AiTools(QObject *parent)
     : QObject(parent)
 {}
 
+QString AiTools::refusal()
+{
+    // A modal dialog runs its own event loop, which still delivers the calls of the AI, in
+    // the middle of whatever opened it (for example of opening a project).
+    if (const auto dialog = QApplication::activeModalWidget()) {
+        QString text = dialog->windowTitle();
+        if (const auto box = qobject_cast<const QMessageBox *>(dialog))
+            text += ": " + QTextDocumentFragment::fromHtml(box->text()).toPlainText();
+        return QStringLiteral("Nothing was done: Shotcut AI has a dialog open and waits for the "
+                              "user (\"%1\"). Ask the user to answer it, then try again.")
+            .arg(text.simplified());
+    }
+    if (MAIN.isClosing())
+        return QStringLiteral("Nothing was done: Shotcut AI is closing or restarting. Try again "
+                              "when it is open.");
+    if (MAIN.isStarting())
+        return QStringLiteral("Nothing was done: Shotcut AI is still starting. Try again in a few "
+                              "seconds.");
+    return QString();
+}
+
 Mcp::ToolResult AiTools::run(const std::function<Mcp::ToolResult()> &body)
 {
     if (m_busy)
@@ -2254,6 +2278,8 @@ Mcp::ToolResult AiTools::edit(const QString &title,
 
 void AiTools::registerTools(Mcp::Server &server)
 {
+    server.setGuard(&AiTools::refusal);
+
     auto add = [&server](const char *name,
                          const QString &title,
                          const QString &description,

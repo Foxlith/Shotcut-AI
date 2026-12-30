@@ -33,7 +33,7 @@ class QUndoCommand;
   They read and change the open project through the same code as the user interface,
   so every change is visible at once. Each call that edits is one undo step named
   "AI: ..." and is announced in the status bar of the viewer. A call made while another
-  one waits (for example for a dialog) is refused instead of running inside it.
+  one waits, while a dialog is open or while the application starts or closes is refused.
 */
 class AiTools : public QObject
 {
@@ -67,6 +67,9 @@ signals:
     void stepDone(const QUndoCommand *command);
 
 private:
+    /// Why no tool can run now (a dialog is open, or the application starts or closes), or
+    /// an empty string.
+    static QString refusal();
     /// Runs \a body unless another call is running.
     Mcp::ToolResult run(const std::function<Mcp::ToolResult()> &body);
     /// Like run(), as one undo step named "AI: \a title" (dropped when nothing changed).

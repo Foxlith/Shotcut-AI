@@ -2935,7 +2935,8 @@ bool MainWindow::isXmlRepaired(MltXmlChecker &checker, QString &fileName)
 
 bool MainWindow::checkAutoSave(QString &url)
 {
-    QMutexLocker locker(&m_autosaveMutex);
+    // Do not hold m_autosaveMutex while the dialog below runs its event loop: anything that
+    // locks it there, such as onProducerOpened(), would block this same thread forever.
 
     // check whether autosave files exist:
     QSharedPointer<AutoSaveFile> stale(AutoSaveFile::getFile(url));
@@ -2957,6 +2958,7 @@ bool MainWindow::checkAutoSave(QString &url)
             if (!stale->open(QIODevice::ReadWrite)) {
                 LOG_WARNING() << "failed to recover autosave file" << url;
             } else {
+                QMutexLocker locker(&m_autosaveMutex);
                 m_autosaveFile = stale;
                 url = stale->fileName();
                 return true;
@@ -2965,6 +2967,7 @@ bool MainWindow::checkAutoSave(QString &url)
     }
 
     // create new autosave object
+    QMutexLocker locker(&m_autosaveMutex);
     m_autosaveFile.reset(new AutoSaveFile(url));
 
     return false;
@@ -4424,6 +4427,7 @@ void MainWindow::dropEvent(QDropEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    m_isClosing = true;
     m_timelineDock->stopRecording();
     if (continueJobsRunning() && (m_restartKeepsProject || continueModified())) {
         LOG_DEBUG() << "begin";
@@ -4457,6 +4461,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
         return;
     }
+    m_isClosing = false;
     event->ignore();
 }
 
@@ -6478,6 +6483,14 @@ void MainWindow::onProfileTriggered(QAction *action)
             producer = playlist();
         } else if (MLT.isMultitrack() || MLT.isPlaylist()) {
             producer = MLT.savedProducer();
+        }
+        if (!producer || !producer->is_valid()) {
+            // The player shows a timeline or playlist without content (for example after
+            // undoing everything) and there is no source clip: there is nothing to convert.
+            setProfile(action->data().toString());
+            MLT.consumerChanged();
+            m_undoStack->clear();
+            return;
         }
         MLT.fixLengthProperties(*producer);
         // Save the XML to get correct in/out points before profile is changed.

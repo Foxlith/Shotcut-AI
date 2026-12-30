@@ -672,6 +672,7 @@ int main(int argc, char **argv)
         } else {
             a.mainWindow->open(a.mainWindow->untitledFileName());
         }
+        a.mainWindow->setStartupFinished();
 
         result = a.exec();
 

@@ -40,6 +40,7 @@
 #include <qmath.h>
 
 #include <cmath>
+#include <mutex>
 
 static const quintptr NO_PARENT_ID = quintptr(-1);
 static const char *kShotcutDefaultTransition = "lumaMix";
@@ -4031,18 +4032,25 @@ void MultitrackModel::removeTrack(int trackIndex)
         }
 
         // Remove transitions.
-        if (transition && transition->is_valid())
-            field->disconnect_service(*transition);
-        transition.reset(getTransition("mix", track.mlt_index));
-        if (transition && transition->is_valid())
-            field->disconnect_service(*transition);
+        {
+            // Keep the consumer thread off the chain, as in Timeline::reorderMixTransitions().
+            std::lock_guard<Mlt::Tractor> lock(*m_tractor);
+            if (transition && transition->is_valid())
+                field->disconnect_service(*transition);
+            transition.reset(getTransition("mix", track.mlt_index));
+            if (transition && transition->is_valid())
+                field->disconnect_service(*transition);
+        }
 
         //        foreach (Track t, m_trackList) LOG_DEBUG() << (t.type == VideoTrackType?"Video":"Audio") << "track number" << t.number << "mlt_index" << t.mlt_index;
         //        LOG_DEBUG() << trackIndex << "mlt_index" << track.mlt_index;
 
         // Remove track.
         beginRemoveRows(QModelIndex(), trackIndex, trackIndex);
-        m_tractor->remove_track(track.mlt_index);
+        {
+            std::lock_guard<Mlt::Tractor> lock(*m_tractor);
+            m_tractor->remove_track(track.mlt_index);
+        }
         m_trackList.removeAt(trackIndex);
 
         //        foreach (Track t, m_trackList) LOG_DEBUG() << (t.type == VideoTrackType?"Video":"Audio") << "track number" << t.number << "mlt_index" << t.mlt_index;
@@ -4394,6 +4402,10 @@ void MultitrackModel::moveTrack(int fromTrackIndex, int toTrackIndex)
         }
     }
 
+    // Keep the consumer thread off the chain while the transitions and the track are replaced,
+    // as in Timeline::reorderMixTransitions(), which locks the tractor again below.
+    std::unique_lock<Mlt::Tractor> lock(*m_tractor);
+
     // Remove all the transitions
     // (remove_track() and insert_track() would mess them up)
     service.reset(m_tractor->producer());
@@ -4438,6 +4450,7 @@ void MultitrackModel::moveTrack(int fromTrackIndex, int toTrackIndex)
             m_tractor->plant_transition(vTransition, aTrack, bTrack);
         }
     }
+    lock.unlock();
 
     m_trackList.clear();
     refreshTrackList();
